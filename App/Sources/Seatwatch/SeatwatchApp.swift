@@ -15,43 +15,19 @@ struct SeatwatchApp: App {
             MenuBarLabel(engine: engine)
         }
         .menuBarExtraStyle(.window)
-
-        Window("Seatwatch 설정", id: "settings") {
-            SettingsView()
-        }
-        .windowResizability(.contentSize)
+        // 설정은 별도 창 없이 팝오버 안에서 연다 (PopoverView → SettingsPanel)
     }
 }
 
-/// 메뉴 막대에 보이는 부분: 색 점 + 경과 시간 (확보하면 "확보됨")
+/// 메뉴 막대에 보이는 부분: 구름 아이콘 하나 (시안 6a "차오르는 구름").
+/// engine.menuIcon 만 읽어서, 12단계 중 단계가 바뀔 때만 다시 그려진다.
 struct MenuBarLabel: View {
     let engine: EngineController
 
     var body: some View {
-        Label {
-            Text(text).monospacedDigit()
-        } icon: {
-            Image(nsImage: menuBarDot(color))
-        }
-        .labelStyle(.titleAndIcon)
-    }
-
-    private var text: String {
-        switch engine.phase {
-        case .success: return "확보됨"
-        case .failed: return "멈춤"
-        case .idle: return "Seatwatch"
-        default: return Fmt.clockShort(engine.elapsed)
-        }
-    }
-
-    private var color: NSColor {
-        switch engine.phase {
-        case .running, .preparing: return NSColor(red: 0.18, green: 0.61, blue: 0.52, alpha: 1)
-        case .success: return NSColor(red: 0.16, green: 0.60, blue: 0.40, alpha: 1)
-        case .failed: return NSColor(red: 0.75, green: 0.33, blue: 0.25, alpha: 1)
-        case .idle, .paused: return NSColor.secondaryLabelColor
-        }
+        let img = MenuBarIcon.image(engine.menuIcon)
+        Image(nsImage: img)
+            .accessibilityLabel(img.accessibilityDescription ?? "Seatwatch")
     }
 }
 

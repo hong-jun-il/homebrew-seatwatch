@@ -112,15 +112,3 @@ enum Fmt {
         return "\(arch) · \(Int(c.ocpus))코어 · \(Int(c.memory))GB"
     }
 }
-
-/// 메뉴 막대에 넣을 색 점. 템플릿 이미지가 아니어야 색이 유지된다.
-func menuBarDot(_ color: NSColor) -> NSImage {
-    let size = NSSize(width: 8, height: 8)
-    let img = NSImage(size: size, flipped: false) { rect in
-        color.setFill()
-        NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).fill()
-        return true
-    }
-    img.isTemplate = false
-    return img
-}

@@ -6,10 +6,10 @@ struct EngineConfig: Equatable {
     var region = ""
     var ad = ""
     var shape = "VM.Standard.A1.Flex"
-    var ocpus = 4.0
-    var memory = 24.0
+    var ocpus = 2.0
+    var memory = 12.0
     var name = ""
-    var interval = 60
+    var interval = 110
 }
 
 struct LogEntry: Identifiable, Equatable {
@@ -48,7 +48,7 @@ enum Phase: Equatable {
     case failed(String)
 }
 
-/// seatwatch-engine.sh 를 자식 프로세스로 돌리고, 엔진이 stdout 으로 내보내는 JSON 이벤트를 상태로 바꾼다.
+/// Go 엔진(seatwatch-engine)을 자식 프로세스로 돌리고, 엔진이 stdout 으로 내보내는 JSON 이벤트를 상태로 바꾼다.
 @MainActor @Observable
 final class EngineController {
     static let shared = EngineController()
@@ -63,6 +63,9 @@ final class EngineController {
     var nextAt: Date?
     var waitSeconds = 60
     var successAttempt = 0
+    /// 메뉴 막대 구름 아이콘 상태. 12단계 중 단계가 바뀔 때만 값이 바뀌어 아이콘을 다시 그린다.
+    private(set) var menuIcon: MenuBarIcon.Kind = .searching(step: 0)
+    private var lastRunStep = 0
 
     private var runStart: Date?
     private var accumulated: TimeInterval = 0
@@ -75,10 +78,24 @@ final class EngineController {
 
     private init() {
         let t = Timer(timeInterval: 1, repeats: true) { _ in
-            DispatchQueue.main.async { MainActor.assumeIsolated { EngineController.shared.now = Date() } }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    EngineController.shared.now = Date()
+                    EngineController.shared.refreshIcon()
+                }
+            }
         }
         RunLoop.main.add(t, forMode: .common)
         ticker = t
+        // 잠자기에서 깨어나면 남은 시간을 지금 시각으로 다시 계산한다 (자는 동안 타이머가 멈춰 있었으므로)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                EngineController.shared.now = Date()
+                EngineController.shared.refreshIcon()
+            }
+        }
         config.interval = AppSettings.interval
     }
 
@@ -118,16 +135,17 @@ final class EngineController {
         phase = .preparing
         let start = Date()
         if firstStart == nil { firstStart = start }
-        runStart = start
+        if runStart == nil { runStart = start } // 설정 적용으로 엔진만 갈아 끼울 때는 시계를 이어서 센다
 
-        guard let script = Self.enginePath() else {
-            fail("엔진 스크립트(seatwatch-engine.sh)를 찾지 못했어요")
+        guard let engine = Self.enginePath() else {
+            fail("엔진(seatwatch-engine)을 찾지 못했어요")
             return
         }
 
+        // Go 엔진: OCI SDK 를 품은 단일 실행 파일.
+        // 앱을 SEATWATCH_MOCK=1 로 띄우면 이 환경변수가 그대로 넘어가 엔진이 가짜 클라우드(--mock)로 돈다.
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/bash")
-        p.arguments = [script]
+        p.executableURL = URL(fileURLWithPath: engine)
         var env = ProcessInfo.processInfo.environment
         // GUI 앱은 PATH 가 짧아서 Homebrew 의 oci 를 못 찾는다
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -219,11 +237,61 @@ final class EngineController {
             remoteRun("sudo systemctl stop seatwatch")
             return
         }
+        pendingRestart?.cancel()
+        pendingRestart = nil
         stopping = true
         stopClock()
         nextAt = nil
         phase = .paused
+        refreshIcon()
         process?.terminate()
+    }
+
+    /// 지금 상태로 메뉴 막대 아이콘을 정한다. 같은 단계면 값을 건드리지 않아 다시 그리지 않는다.
+    func refreshIcon() {
+        let kind: MenuBarIcon.Kind
+        switch phase {
+        case .success:
+            kind = .secured
+        case .running, .preparing:
+            // 다음 요청까지 기다린 비율만큼 차오른다. 요청 결과가 와서 새 대기가 시작되면 0 부터.
+            var step = 0
+            if phase == .running, let nextAt, waitSeconds > 0 {
+                let left = nextAt.timeIntervalSince(Date())
+                step = MenuBarIcon.step(for: 1 - left / Double(waitSeconds))
+            }
+            lastRunStep = step
+            kind = .searching(step: step)
+        case .paused, .idle, .failed:
+            kind = .paused(step: lastRunStep) // 채움 높이는 그대로, 아이콘만 흐리게
+        }
+        if kind != menuIcon { menuIcon = kind }
+    }
+
+    private var pendingRestart: DispatchWorkItem?
+
+    /// 저장한 설정을 앱 재시작 없이 적용한다.
+    /// 돌고 있던 엔진을 끄고, 원래 잡혀 있던 다음 시도 시각에 새 설정으로 다시 띄운다.
+    /// (바로 띄우면 엔진이 시작하자마자 요청해서 직전 요청과 붙어 429 가 나기 쉽다)
+    func applySettings() {
+        config.interval = AppSettings.interval
+        guard !isRemote, isLive, process != nil || pendingRestart != nil else { return }
+        let resumeAt = max(nextAt ?? Date(), Date().addingTimeInterval(1))
+        stopping = true
+        process?.terminate()
+        phase = .running        // 기다리는 동안에도 "다음 시도" 카운트다운이 보이게
+        nextAt = resumeAt
+        waitSeconds = max(1, Int(resumeAt.timeIntervalSinceNow.rounded(.up)))
+        pendingRestart?.cancel()
+        let work = DispatchWorkItem {
+            MainActor.assumeIsolated {
+                let c = EngineController.shared
+                c.pendingRestart = nil
+                c.start()
+            }
+        }
+        pendingRestart = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + resumeAt.timeIntervalSinceNow, execute: work)
     }
 
     func toggle() {
@@ -240,6 +308,7 @@ final class EngineController {
     func shutdown() {
         stopping = true
         reconnect?.cancel()
+        pendingRestart?.cancel()
         process?.terminate()
         process = nil
     }
@@ -258,6 +327,7 @@ final class EngineController {
     }
 
     private func handle(type: String, _ e: [String: Any]) {
+        defer { refreshIcon() } // 요청 결과(wait 이벤트)가 오면 채움을 0 으로 되돌린다
         let ts = (e["ts"] as? Double).map { Date(timeIntervalSince1970: $0) } ?? Date()
         switch type {
         case "config":
@@ -365,7 +435,7 @@ final class EngineController {
     func loadPreview(_ kind: String) {
         shutdown()
         config = EngineConfig(region: "ap-singapore-2", ad: "iZiP:AP-SINGAPORE-2-AD-1", shape: "VM.Standard.A1.Flex",
-                              ocpus: 4, memory: 24, name: "a1-free", interval: 60)
+                              ocpus: 2, memory: 12, name: "a1-free", interval: 110)
         let base = Date()
         now = base
         accumulated = TimeInterval(6 * 3600 + 19 * 60 + 42)
@@ -406,15 +476,17 @@ final class EngineController {
 
     // MARK: 도우미
 
-    /// 개발 중에는 SEATWATCH_ENGINE 으로 다른 엔진(예: mock)을 지정할 수 있다.
+    /// 개발 중에는 SEATWATCH_ENGINE 으로 다른 엔진 실행 파일(예: engine/ 에서 막 빌드한 것)을 지정할 수 있다.
     static func enginePath() -> String? {
         let fm = FileManager.default
         if let custom = ProcessInfo.processInfo.environment["SEATWATCH_ENGINE"], fm.fileExists(atPath: custom) {
             return custom
         }
-        if let bundled = Bundle.main.path(forResource: "seatwatch-engine", ofType: "sh") { return bundled }
-        let dev = NSHomeDirectory() + "/project/seatwatch/engine/seatwatch-engine.sh"
-        return fm.fileExists(atPath: dev) ? dev : nil
+        // 번들 안의 Go 엔진 (build.sh 가 넣는다)
+        if let bundled = Bundle.main.path(forResource: "seatwatch-engine", ofType: nil), fm.isExecutableFile(atPath: bundled) {
+            return bundled
+        }
+        return nil
     }
 
     private static func parseISO(_ s: String) -> Date? {
