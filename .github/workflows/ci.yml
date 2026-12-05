@@ -9,18 +9,18 @@ permissions:
   contents: read
 
 jobs:
-  engine-go:
+  engine:
     name: Go 엔진
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: engine-go
+        working-directory: engine
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v5
         with:
-          go-version-file: engine-go/go.mod
-          cache-dependency-path: engine-go/go.sum
+          go-version-file: engine/go.mod
+          cache-dependency-path: engine/go.sum
       - name: 포맷 검사
         run: |
           unformatted=$(gofmt -l .)
