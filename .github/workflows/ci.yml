@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  engine-go:
+    name: Go 엔진
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: engine-go
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: engine-go/go.mod
+          cache-dependency-path: engine-go/go.sum
+      - name: 포맷 검사
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "::error::gofmt 가 필요한 파일: $unformatted"
+            exit 1
+          fi
+      - run: go vet ./...
+      - run: go test ./...
+      - name: 빌드 (맥·리눅스)
+        run: |
+          GOOS=darwin GOARCH=arm64 go build -o /dev/null .
+          GOOS=darwin GOARCH=amd64 go build -o /dev/null .
+          GOOS=linux  GOARCH=amd64 go build -o /dev/null .
+
+  shell:
+    name: 셸 스크립트
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: 문법 검사
+        run: for f in build.sh engine/*.sh server/*.sh; do bash -n "$f"; done
+      - name: shellcheck
+        run: shellcheck -S error build.sh engine/*.sh server/*.sh
+
+  app:
+    name: 맥 앱 빌드
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - run: swift build -c release --package-path App
+
+  cask:
+    name: Cask 문법
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: ruby -c Casks/seatwatch.rb

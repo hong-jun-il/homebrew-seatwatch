@@ -1,0 +1,47 @@
+name: 버그 제보
+description: Seatwatch가 잘못 동작할 때 알려 주세요.
+labels: [bug]
+body:
+  - type: textarea
+    id: symptom
+    attributes:
+      label: 증상
+      description: 어떤 결과를 기대했고 실제로 어떻게 됐는지 적어 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 재현 방법
+      placeholder: |
+        1. 실행한 명령이나 누른 버튼
+        2. 그다음 일어난 일
+    validations:
+      required: true
+  - type: dropdown
+    id: runner
+    attributes:
+      label: 실행 방식
+      options:
+        - 맥 앱
+        - 터미널 엔진
+        - 클라우드 러너
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 버전
+      description: Seatwatch 버전과 macOS 버전을 적어 주세요.
+      placeholder: "예: 0.1.0, macOS 26.6"
+  - type: input
+    id: region
+    attributes:
+      label: 오라클 지역
+      placeholder: "예: ap-chuncheon-1"
+  - type: textarea
+    id: logs
+    attributes:
+      label: 로그
+      description: 이슈는 공개됩니다. OCID, 지문, 키, IP 처럼 계정을 특정할 수 있는 값은 지운 뒤 붙여 주세요. (로그 위치 ~/Library/Logs/Seatwatch/seatwatch.log)
+      render: text

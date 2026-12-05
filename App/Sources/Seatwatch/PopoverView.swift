@@ -1,0 +1,343 @@
+import AppKit
+import SwiftUI
+
+/// 메뉴 막대 아이콘을 누르면 열리는 팝오버 (시안 2a/2b: 찾는 중, 3a/3b: 찾았을 때)
+struct PopoverView: View {
+    @Environment(EngineController.self) private var engine
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let p = Palette(scheme)
+        VStack(alignment: .leading, spacing: 0) {
+            Header(p: p)
+            if engine.phase == .success, let info = engine.instance {
+                SuccessBody(p: p, info: info)
+            } else {
+                RunningBody(p: p)
+            }
+        }
+        .frame(width: 320)
+        .foregroundStyle(p.text)
+    }
+}
+
+// MARK: - 헤더
+
+private struct Header: View {
+    let p: Palette
+    @Environment(EngineController.self) private var engine
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Seatwatch").font(.system(size: 13, weight: .bold)).kerning(-0.13)
+                Text(Fmt.location(engine.config) + (engine.isRemote ? " · 클라우드" : ""))
+                    .font(.system(size: 11)).foregroundStyle(p.secondary)
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 6) {
+                PulseDot(color: p.dot(for: engine.phase), live: engine.isLive, size: 7)
+                Text(statusLabel).font(.system(size: 11.5, weight: .semibold))
+            }
+            .padding(.horizontal, 9).padding(.vertical, 3)
+            .background(engine.phase == .success ? p.successBG : p.pillBG, in: Capsule())
+            .foregroundStyle(engine.phase == .success ? p.successText : p.text)
+        }
+        .padding(.horizontal, 16).padding(.top, 14)
+    }
+
+    private var statusLabel: String {
+        switch engine.phase {
+        case .idle: return "대기"
+        case .preparing: return "준비 중"
+        case .running: return "자리 찾는 중"
+        case .paused: return "일시정지"
+        case .success: return "서버 확보함"
+        case .failed: return "멈춤"
+        }
+    }
+}
+
+// MARK: - 찾는 중
+
+private struct RunningBody: View {
+    let p: Palette
+    @Environment(EngineController.self) private var engine
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if case .failed(let message) = engine.phase {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("찾기를 멈췄어요").font(.system(size: 12, weight: .semibold))
+                    Text(message).font(.system(size: 11)).opacity(0.9).lineLimit(4).textSelection(.enabled)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .background(p.failBG, in: RoundedRectangle(cornerRadius: 10))
+                .foregroundStyle(p.failText)
+                .padding(.horizontal, 12).padding(.top, 12)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(Fmt.clock(engine.elapsed))
+                    .font(.system(size: 46, weight: .thin)).monospacedDigit().kerning(-0.9)
+                    .lineLimit(1)
+                Text(startCaption).font(.system(size: 11)).foregroundStyle(p.secondary)
+            }
+            .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 2)
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(p.track)
+                    Capsule().fill(p.fill).frame(width: geo.size.width * engine.nextProgress)
+                        .animation(.linear(duration: 1), value: engine.nextProgress)
+                }
+            }
+            .frame(height: 2)
+            .padding(.horizontal, 16).padding(.top, 14)
+
+            HStack(alignment: .top) {
+                Stat(p: p, label: "시도", value: engine.attempts.formatted(), size: 14)
+                Spacer()
+                Stat(p: p, label: "다음 시도", value: engine.secondsToNext.map { "\($0)초" } ?? "—", size: 14)
+                Spacer()
+                Stat(p: p, label: "스펙", value: Fmt.spec(engine.config), size: 12.5)
+            }
+            .padding(.horizontal, 16).padding(.top, 10)
+
+            VStack(spacing: 0) {
+                if engine.logs.isEmpty {
+                    Text(engine.phase == .preparing ? "오라클 설정을 확인하고 있어요…" : "아직 시도 기록이 없어요")
+                        .font(.system(size: 11.5)).foregroundStyle(p.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 8).padding(.vertical, 5)
+                } else {
+                    ForEach(engine.logs.prefix(4)) { LogRow(p: p, entry: $0) }
+                }
+            }
+            .padding(4)
+            .background(p.logBG, in: RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal, 8).padding(.top, 14)
+
+            HStack(spacing: 8) {
+                Button(action: engine.toggle) {
+                    Text(toggleLabel).font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(FillButtonStyle(bg: p.toggleBG, fg: p.text, hover: p.toggleBG.opacity(1.7)))
+                GhostButton(p: p, title: "설정") { openSettings(openWindow) }
+                GhostButton(p: p, title: "종료") { quitApp() }
+            }
+            .padding(12)
+        }
+    }
+
+    private var startCaption: String {
+        guard let s = engine.firstStart else { return "실행 시간" }
+        return "실행 시간 · \(Fmt.hm(s)) 시작"
+    }
+
+    private var toggleLabel: String {
+        switch engine.phase {
+        case .running, .preparing: return "일시정지"
+        case .idle: return "시작"
+        default: return "다시 시작"
+        }
+    }
+}
+
+private struct Stat: View {
+    let p: Palette
+    let label: String
+    let value: String
+    let size: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label).font(.system(size: 10.5)).foregroundStyle(p.secondary)
+            Text(value).font(.system(size: size, weight: .semibold)).monospacedDigit().lineLimit(1).fixedSize()
+        }
+    }
+}
+
+private struct LogRow: View {
+    let p: Palette
+    let entry: LogEntry
+
+    var body: some View {
+        let (fg, bg) = p.code(entry.code)
+        HStack(spacing: 8) {
+            Text(entry.code)
+                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                .padding(.horizontal, 5).padding(.vertical, 1)
+                .background(bg, in: RoundedRectangle(cornerRadius: 4))
+                .foregroundStyle(fg)
+            Text(entry.msg).font(.system(size: 11.5)).foregroundStyle(p.text.opacity(0.78))
+                .lineLimit(1).truncationMode(.tail)
+            Spacer(minLength: 0)
+            Text(Fmt.hm(entry.time)).font(.system(size: 10.5)).monospacedDigit().foregroundStyle(p.tertiary)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 5)
+    }
+}
+
+// MARK: - 찾았을 때
+
+private struct SuccessBody: View {
+    let p: Palette
+    let info: InstanceInfo
+    @Environment(EngineController.self) private var engine
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("서버를 확보했어요").font(.system(size: 22, weight: .semibold)).kerning(-0.44)
+                Text(caption).font(.system(size: 11.5)).foregroundStyle(p.secondary)
+            }
+            .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 4)
+
+            VStack(alignment: .leading, spacing: 9) {
+                HStack {
+                    Text(info.name).font(.system(size: 13, weight: .semibold))
+                    Spacer()
+                    Text("실행 중").font(.system(size: 10.5, weight: .semibold))
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(p.successBG, in: Capsule()).foregroundStyle(p.successText)
+                }
+                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
+                    GridRow {
+                        Text("공인 IP").foregroundStyle(p.secondary)
+                        Text(info.ip.isEmpty ? "확인 중…" : info.ip)
+                            .font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled)
+                    }
+                    GridRow { Text("스펙").foregroundStyle(p.secondary); Text(Fmt.spec(engine.config)) }
+                    if let created = info.createdAt {
+                        GridRow { Text("생성").foregroundStyle(p.secondary); Text(Fmt.hm(created)) }
+                    }
+                }
+                .font(.system(size: 11.5))
+            }
+            .padding(12)
+            .background(p.cardBG, in: RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal, 8).padding(.top, 14)
+
+            HStack(spacing: 8) {
+                Text(info.sshCommand)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .lineLimit(1).truncationMode(.head)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button(copied ? "복사됨" : "복사") { copy() }
+                    .buttonStyle(FillButtonStyle(bg: p.copyBG, fg: p.text, hover: p.copyBG.opacity(1.25),
+                                                 font: .system(size: 11.5, weight: .semibold),
+                                                 padH: 10, padV: 4, radius: 6))
+            }
+            .padding(.leading, 12).padding([.trailing, .vertical], 6)
+            .background(p.sshBG, in: RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal, 8).padding(.top, 8)
+
+            HStack(spacing: 8) {
+                Button {
+                    if let url = info.consoleURL { NSWorkspace.shared.open(url) }
+                } label: {
+                    Text("콘솔에서 보기").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(FillButtonStyle(bg: p.primaryBG, fg: p.primaryText, hover: p.primaryBG.opacity(0.88)))
+                GhostButton(p: p, title: "종료") { quitApp() }
+            }
+            .padding(.horizontal, 12).padding(.top, 14).padding(.bottom, 12)
+        }
+    }
+
+    private var caption: String {
+        if engine.successAttempt == 0 { return "이미 만들어 둔 서버를 찾았어요" }
+        return "\(Fmt.duration(engine.elapsed)) · \(engine.successAttempt)번째 시도에서 성공"
+    }
+
+    private func copy() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(info.sshCommand, forType: .string)
+        copied = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+    }
+}
+
+// MARK: - 공용 부품
+
+struct PulseDot: View {
+    let color: Color
+    let live: Bool
+    var size: CGFloat = 7
+    @State private var animate = false
+
+    var body: some View {
+        Circle().fill(color).frame(width: size, height: size)
+            .background {
+                if live {
+                    Circle().fill(color.opacity(0.55))
+                        .scaleEffect(animate ? 2.7 : 1)
+                        .opacity(animate ? 0 : 1)
+                        .animation(.easeOut(duration: 1.8).repeatForever(autoreverses: false), value: animate)
+                        .onAppear { animate = true }
+                        .onDisappear { animate = false }
+                }
+            }
+    }
+}
+
+struct FillButtonStyle: ButtonStyle {
+    let bg: Color
+    let fg: Color
+    let hover: Color
+    var font: Font = .system(size: 12, weight: .semibold)
+    var padH: CGFloat = 7
+    var padV: CGFloat = 7
+    var radius: CGFloat = 8
+
+    func makeBody(configuration: Configuration) -> some View {
+        HoverBox(radius: radius, normal: bg, hover: hover) {
+            configuration.label.font(font).foregroundStyle(fg)
+                .padding(.horizontal, padH).padding(.vertical, padV)
+        }
+        .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+struct GhostButton: View {
+    let p: Palette
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 12)).foregroundStyle(p.muted)
+        }
+        .buttonStyle(FillButtonStyle(bg: .clear, fg: p.muted, hover: p.ghostHover,
+                                     font: .system(size: 12), padH: 12, padV: 7))
+    }
+}
+
+private struct HoverBox<Content: View>: View {
+    let radius: CGFloat
+    let normal: Color
+    let hover: Color
+    @ViewBuilder let content: Content
+    @State private var hovering = false
+
+    var body: some View {
+        content
+            .background(hovering ? hover : normal, in: RoundedRectangle(cornerRadius: radius))
+            .contentShape(RoundedRectangle(cornerRadius: radius))
+            .onHover { hovering = $0 }
+    }
+}
+
+@MainActor func openSettings(_ openWindow: OpenWindowAction) {
+    openWindow(id: "settings")
+    NSApp.activate(ignoringOtherApps: true)
+}
+
+@MainActor func quitApp() {
+    EngineController.shared.shutdown()
+    NSApp.terminate(nil)
+}
