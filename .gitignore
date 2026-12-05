@@ -1,6 +1,6 @@
 App/.build/
 build/
 .DS_Store
-engine-go/seatwatch-engine
+engine/seatwatch-engine
 *.pem
 *.log

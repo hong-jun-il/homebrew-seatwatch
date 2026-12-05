@@ -5,19 +5,64 @@ import SwiftUI
 struct PopoverView: View {
     @Environment(EngineController.self) private var engine
     @Environment(\.colorScheme) private var scheme
+    /// 설정은 새 창 대신 팝오버 안에서 화면을 바꿔 보여 준다
+    @State private var showingSettings: Bool
+
+    init(startInSettings: Bool = false) { _showingSettings = State(initialValue: startInSettings) }
 
     var body: some View {
         let p = Palette(scheme)
-        VStack(alignment: .leading, spacing: 0) {
-            Header(p: p)
-            if engine.phase == .success, let info = engine.instance {
-                SuccessBody(p: p, info: info)
+        ZStack {
+            if showingSettings {
+                SettingsPanel(p: p) { showingSettings = false }
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
             } else {
-                RunningBody(p: p)
+                VStack(alignment: .leading, spacing: 0) {
+                    Header(p: p)
+                    if engine.phase == .success, let info = engine.instance {
+                        SuccessBody(p: p, info: info)
+                    } else {
+                        RunningBody(p: p) { showingSettings = true }
+                    }
+                }
+                .transition(.move(edge: .leading).combined(with: .opacity))
             }
         }
+        .animation(.easeInOut(duration: 0.2), value: showingSettings)
         .frame(width: 320)
         .foregroundStyle(p.text)
+    }
+}
+
+// MARK: - 설정 (팝오버 안)
+
+private struct SettingsPanel: View {
+    let p: Palette
+    let onBack: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Text("설정").font(.system(size: 13, weight: .bold))
+                HStack {
+                    Button(action: onBack) {
+                        HStack(spacing: 2) {
+                            Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
+                            Text("돌아가기").font(.system(size: 12))
+                        }
+                        .foregroundStyle(p.muted)
+                    }
+                    .buttonStyle(FillButtonStyle(bg: .clear, fg: p.muted, hover: p.ghostHover,
+                                                 font: .system(size: 12), padH: 8, padV: 5, radius: 6))
+                    .keyboardShortcut(.cancelAction) // esc 로도 돌아가기
+                    Spacer()
+                }
+            }
+            .padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 4)
+
+            SettingsView()
+                .frame(height: 480)
+        }
     }
 }
 
@@ -62,8 +107,8 @@ private struct Header: View {
 
 private struct RunningBody: View {
     let p: Palette
+    var onSettings: () -> Void = {}
     @Environment(EngineController.self) private var engine
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -125,7 +170,7 @@ private struct RunningBody: View {
                     Text(toggleLabel).font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(FillButtonStyle(bg: p.toggleBG, fg: p.text, hover: p.toggleBG.opacity(1.7)))
-                GhostButton(p: p, title: "설정") { openSettings(openWindow) }
+                GhostButton(p: p, title: "설정", action: onSettings)
                 GhostButton(p: p, title: "종료") { quitApp() }
             }
             .padding(12)
@@ -330,11 +375,6 @@ private struct HoverBox<Content: View>: View {
             .contentShape(RoundedRectangle(cornerRadius: radius))
             .onHover { hovering = $0 }
     }
-}
-
-@MainActor func openSettings(_ openWindow: OpenWindowAction) {
-    openWindow(id: "settings")
-    NSApp.activate(ignoringOtherApps: true)
 }
 
 @MainActor func quitApp() {

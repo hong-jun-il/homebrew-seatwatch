@@ -11,7 +11,16 @@ APP=build/Seatwatch.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "App/.build/release/Seatwatch" "$APP/Contents/MacOS/Seatwatch"
-cp engine/seatwatch-engine.sh "$APP/Contents/Resources/seatwatch-engine.sh"
+
+# Go 엔진: Apple Silicon + Intel 공용(universal) 바이너리. 앱은 이걸 먼저 쓴다.
+GO_OUT=build/darwin
+mkdir -p "$GO_OUT"
+(cd engine && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o "../$GO_OUT/seatwatch-engine-arm64" .)
+(cd engine && CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o "../$GO_OUT/seatwatch-engine-amd64" .)
+lipo -create -output "$APP/Contents/Resources/seatwatch-engine" "$GO_OUT/seatwatch-engine-arm64" "$GO_OUT/seatwatch-engine-amd64"
+
+# 첫 API 키 설정 스크립트 (Cask 안내에서 실행)
+cp engine/seatwatch-setup.sh "$APP/Contents/Resources/seatwatch-setup.sh"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

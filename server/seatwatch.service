@@ -8,12 +8,11 @@ User=ubuntu
 WorkingDirectory=/home/ubuntu/seatwatch
 EnvironmentFile=/home/ubuntu/seatwatch/seatwatch.env
 Environment=SEATWATCH_JSON=1
-Environment=PATH=/home/ubuntu/seatwatch/venv/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/bin/bash /home/ubuntu/seatwatch/seatwatch-engine.sh
+ExecStart=/home/ubuntu/seatwatch/seatwatch-engine
 # JSON 이벤트는 파일에 쌓고(맥 앱이 SSH 로 읽음), 사람용 로그는 journal 로
 StandardOutput=append:/home/ubuntu/seatwatch/events.jsonl
 StandardError=journal
-# 확보에 성공하면 0 으로 끝나서 다시 시작하지 않는다. 오류로 멈추면 5분 뒤 다시 시작.
+# 확보에 성공하면 0 으로 끝나서 다시 시작하지 않는다. 엔진이 예기치 않게 죽으면 5분 뒤 다시 시작.
 Restart=on-failure
 RestartSec=300
 
