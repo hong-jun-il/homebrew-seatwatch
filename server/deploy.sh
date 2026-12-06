@@ -22,7 +22,7 @@ REMOTE=/home/ubuntu/seatwatch
 cfg() { awk -v p="[$1]" -v k="$2" '$0==p{f=1;next}/^\[/{f=0}f{key=$0;sub(/[ \t]*=.*/,"",key);if(key==k){sub(/^[^=]*=[ \t]*/,"");print;exit}}' ~/.oci/config; }
 
 # 디스코드 웹후크: 환경변수로 주거나, 맥 앱 설정에 넣어 둔 값을 쓴다
-DISCORD_WEBHOOK_URL="${DISCORD_WEBHOOK_URL:-$(defaults read local.seatwatch discordWebhook 2>/dev/null || true)}"
+DISCORD_WEBHOOK_URL="${DISCORD_WEBHOOK_URL:-$(defaults read seatwatch discordWebhook 2>/dev/null || defaults read local.seatwatch discordWebhook 2>/dev/null || true)}"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT

@@ -66,7 +66,23 @@ enum AppSettings {
         ("Oracle Linux 9", "Oracle Linux", "9"),
     ]
 
+    /// 예전 앱 식별자. 0.1.0 전 개발 빌드는 이 이름으로 설정을 저장했다.
+    static let legacyDomain = "local.seatwatch"
+
+    /// 앱 식별자를 local.seatwatch → seatwatch 로 바꾸면서, 예전 설정(웹후크·러너 목록·찾기 대상·메뉴 막대 위치 등)을
+    /// 한 번만 새 식별자로 옮긴다. 새 쪽에 이미 있는 값은 덮어쓰지 않고, 예전 설정 파일은 그대로 둔다.
+    static func migrateLegacyDomain() {
+        let marker = "migratedFromLegacyDomain"
+        guard let id = Bundle.main.bundleIdentifier, id != legacyDomain,
+              !defaults.bool(forKey: marker),
+              let old = defaults.persistentDomain(forName: legacyDomain) else { return }
+        let current = defaults.persistentDomain(forName: id) ?? [:]
+        for (k, v) in old where current[k] == nil { defaults.set(v, forKey: k) }
+        defaults.set(true, forKey: marker)
+    }
+
     static func register() {
+        migrateLegacyDomain()
         defaults.register(defaults: [
             Key.profile: "seatwatch",
             Key.interval: 110, // 근거: docs/rate-limit.md

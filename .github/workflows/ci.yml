@@ -42,9 +42,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: 문법 검사
-        run: for f in build.sh engine/*.sh server/*.sh; do bash -n "$f"; done
+        run: for f in build.sh release.sh engine/*.sh server/*.sh; do bash -n "$f"; done
       - name: shellcheck
-        run: shellcheck -S error build.sh engine/*.sh server/*.sh
+        run: shellcheck -S error build.sh release.sh engine/*.sh server/*.sh
 
   app:
     name: 맥 앱 빌드
