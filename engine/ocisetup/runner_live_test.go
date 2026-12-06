@@ -33,9 +33,10 @@ func TestLiveRunnerUser(t *testing.T) {
 	ctx := context.Background()
 	r := &runner{prov: p, id: id, sess: &ocilogin.Session{Tenancy: ten, User: me}}
 	suffix := time.Now().Format("0102150405")
-	user, group := "seatwatch-test-"+suffix, "seatwatch-test-runners-"+suffix
+	spec := appUser // 앱 사용자 정책(러너 정책 + 지표 읽기)으로 시험
+	spec.user, spec.group = "seatwatch-test-"+suffix, "seatwatch-test-runners-"+suffix
 
-	ids, err := r.runnerUser(ctx, user, group)
+	ids, err := r.limitedUser(ctx, spec)
 	t.Logf("만들기: %+v err=%v", ids, err)
 	defer cleanupRunner(t, ctx, r, ids)
 	if err != nil {
@@ -69,7 +70,7 @@ func TestLiveRunnerUser(t *testing.T) {
 		t.Fatalf("정책: %v %v", err, pol.Statements)
 	}
 	// 다시 돌려도 같은 것을 찾아 쓰는지 (중복 생성 없음)
-	again, err := r.runnerUser(ctx, user, group)
+	again, err := r.limitedUser(ctx, spec)
 	if err != nil || again != ids {
 		t.Fatalf("두 번째 실행: %+v %v", again, err)
 	}

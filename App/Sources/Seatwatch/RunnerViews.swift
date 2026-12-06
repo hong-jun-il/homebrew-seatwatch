@@ -28,8 +28,11 @@ struct RunnerCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(FillButtonStyle(bg: p.cardBG, fg: p.text, hover: p.rowSelectedBG,
-                                     font: .system(size: 12), padH: 0, padV: 0, radius: 9))
+        .buttonStyle(
+            FillButtonStyle(
+                bg: p.cardBG, fg: p.text, hover: p.rowSelectedBG,
+                font: .system(size: 12), padH: 0, padV: 0, radius: 9)
+        )
         .padding(.horizontal, 12).padding(.top, 12)
     }
 }
@@ -46,8 +49,11 @@ struct PanelHeader: View {
             Button(action: onBack) {
                 Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
             }
-            .buttonStyle(FillButtonStyle(bg: .clear, fg: p.muted, hover: p.ghostHover,
-                                         font: .system(size: 13), padH: 8, padV: 4, radius: 6))
+            .buttonStyle(
+                FillButtonStyle(
+                    bg: .clear, fg: p.muted, hover: p.ghostHover,
+                    font: .system(size: 13), padH: 8, padV: 4, radius: 6)
+            )
             .keyboardShortcut(.cancelAction)
             Text(title).font(.system(size: 13, weight: .bold))
             Spacer()
@@ -64,7 +70,7 @@ struct RunnerPanel: View {
     let onAdd: () -> Void
     var onEdit: (RemoteRunner) -> Void = { _ in }
     @Environment(EngineController.self) private var engine
-    @State private var selected: String = AppSettings.remoteHost   // "" = 이 맥
+    @State private var selected: String = AppSettings.remoteHost  // "" = 이 맥
     @State private var runners: [RemoteRunner] = Runners.list
     @State private var pendingDelete: RemoteRunner?
 
@@ -79,12 +85,14 @@ struct RunnerPanel: View {
             VStack(spacing: 2) {
                 row(id: "", name: "이 맥", tag: "기본", sub: "맥이 깨어 있을 때만 돌아요")
                 ForEach(runners) { r in
-                    row(id: r.host, name: r.name, tag: "원격", sub: "\(r.host) · SSH", edit: { onEdit(r) },
-                        delete: { pendingDelete = r })
-                        .contextMenu {
-                            Button("수정…") { onEdit(r) }
-                            Button("목록에서 지우기…", role: .destructive) { pendingDelete = r }
-                        }
+                    row(
+                        id: r.host, name: r.name, tag: "원격", sub: "\(r.host) · SSH", edit: { onEdit(r) },
+                        delete: { pendingDelete = r }
+                    )
+                    .contextMenu {
+                        Button("수정…") { onEdit(r) }
+                        Button("목록에서 지우기…", role: .destructive) { pendingDelete = r }
+                    }
                 }
                 Button(action: onAdd) {
                     HStack(spacing: 10) {
@@ -94,8 +102,10 @@ struct RunnerPanel: View {
                     }
                     .padding(10).contentShape(Rectangle())
                 }
-                .buttonStyle(FillButtonStyle(bg: .clear, fg: p.accent, hover: p.rowSelectedBG,
-                                             font: .system(size: 12.5, weight: .semibold), padH: 0, padV: 0, radius: 10))
+                .buttonStyle(
+                    FillButtonStyle(
+                        bg: .clear, fg: p.accent, hover: p.rowSelectedBG,
+                        font: .system(size: 12.5, weight: .semibold), padH: 0, padV: 0, radius: 10))
             }
             .padding(.horizontal, 8).padding(.top, 12)
 
@@ -114,7 +124,7 @@ struct RunnerPanel: View {
             }
             .buttonStyle(FillButtonStyle(bg: p.primaryBG, fg: p.primaryText, hover: p.primaryBG.opacity(0.88)))
             .keyboardShortcut(.defaultAction)
-            .disabled(selected == AppSettings.remoteHost) // 지금 러너와 다를 때만 바꿀 수 있다
+            .disabled(selected == AppSettings.remoteHost)  // 지금 러너와 다를 때만 바꿀 수 있다
             .opacity(selected == AppSettings.remoteHost ? 0.35 : 1)
             .padding(12).padding(.top, 2)
         }
@@ -122,33 +132,42 @@ struct RunnerPanel: View {
             // 개발용: SEATWATCH_PREVIEW_DELETE=1 이면 첫 원격 러너의 삭제 확인창을 바로 띄운다 (스크린샷 확인용)
             if ProcessInfo.processInfo.environment["SEATWATCH_PREVIEW_DELETE"] == "1" { pendingDelete = runners.first }
         }
-        .alert(pendingDelete.map { "‘\($0.name)’ 러너를 지울까요?" } ?? "",
-               isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
-               presenting: pendingDelete) { r in
+        .alert(
+            pendingDelete.map { "‘\($0.name)’ 러너를 지울까요?" } ?? "",
+            isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+            presenting: pendingDelete
+        ) { r in
             Button("지우기", role: .destructive) { delete(r) }
             Button("취소", role: .cancel) {}
         } message: { r in
-            Text(r.host == AppSettings.remoteHost
-                 ? "지금 요청을 보내는 러너예요. 지우면 이 맥에서 이어서 찾아요. 서버의 엔진은 멈추지만 서버 자체는 지워지지 않아요."
-                 : "목록에서만 지워요. 서버와 서버의 엔진은 그대로 남아요.")
+            Text(
+                r.host == AppSettings.remoteHost
+                    ? "지금 요청을 보내는 러너예요. 지우면 이 맥에서 이어서 찾아요. 서버의 엔진은 멈추지만 서버 자체는 지워지지 않아요."
+                    : "목록에서만 지워요. 서버와 서버의 엔진은 그대로 남아요.")
         }
     }
 
     private func delete(_ r: RemoteRunner) {
         let wasActive = r.host == AppSettings.remoteHost
-        if wasActive { engine.switchRunner(to: nil) } // 이전 러너 서비스를 멈추고 이 맥으로
+        if wasActive { engine.switchRunner(to: nil) }  // 이전 러너 서비스를 멈추고 이 맥으로
         Runners.remove(r)
         runners = Runners.list
         if selected == r.host { selected = "" }
     }
 
-    private func row(id: String, name: String, tag: String, sub: String, edit: (() -> Void)? = nil,
-                     delete: (() -> Void)? = nil) -> some View {
+    private func row(
+        id: String, name: String, tag: String, sub: String, edit: (() -> Void)? = nil,
+        delete: (() -> Void)? = nil
+    ) -> some View {
         let on = selected == id
         let active = id == AppSettings.remoteHost
-        let dot: Color = !active ? .clear
+        let dot: Color =
+            !active
+            ? .clear
             : (engine.isRemote && engine.remoteDownSince != nil) ? p.dotStopped : p.dotRunning
-        return Button { selected = id } label: {
+        return Button {
+            selected = id
+        } label: {
             HStack(spacing: 10) {
                 ZStack {
                     Circle().strokeBorder(on ? p.fill : p.text.opacity(0.25), lineWidth: 1.5)
@@ -167,15 +186,21 @@ struct RunnerPanel: View {
                 Spacer(minLength: 0)
                 if let edit {
                     Button(action: edit) { Image(systemName: "pencil").font(.system(size: 11, weight: .semibold)) }
-                        .buttonStyle(FillButtonStyle(bg: .clear, fg: p.muted, hover: p.ghostHover,
-                                                     font: .system(size: 11), padH: 6, padV: 4, radius: 6))
+                        .buttonStyle(
+                            FillButtonStyle(
+                                bg: .clear, fg: p.muted, hover: p.ghostHover,
+                                font: .system(size: 11), padH: 6, padV: 4, radius: 6)
+                        )
                         .help("러너 수정")
                 }
                 if let delete {
                     // 지우기: 누르면 확인창 (지금 쓰는 러너면 이 맥으로 넘어간다는 안내)
                     Button(action: delete) { Image(systemName: "trash").font(.system(size: 11, weight: .semibold)) }
-                        .buttonStyle(FillButtonStyle(bg: .clear, fg: p.failText, hover: p.failBG,
-                                                     font: .system(size: 11), padH: 6, padV: 4, radius: 6))
+                        .buttonStyle(
+                            FillButtonStyle(
+                                bg: .clear, fg: p.failText, hover: p.failBG,
+                                font: .system(size: 11), padH: 6, padV: 4, radius: 6)
+                        )
                         .help("러너 지우기")
                         .accessibilityLabel("러너 지우기")
                 }
@@ -183,8 +208,10 @@ struct RunnerPanel: View {
             }
             .padding(10).contentShape(Rectangle())
         }
-        .buttonStyle(FillButtonStyle(bg: on ? p.rowSelectedBG : .clear, fg: p.text, hover: p.rowSelectedBG,
-                                     font: .system(size: 12.5), padH: 0, padV: 0, radius: 10))
+        .buttonStyle(
+            FillButtonStyle(
+                bg: on ? p.rowSelectedBG : .clear, fg: p.text, hover: p.rowSelectedBG,
+                font: .system(size: 12.5), padH: 0, padV: 0, radius: 10))
     }
 }
 
@@ -197,13 +224,12 @@ struct AddRunnerPanel: View {
     let onBack: () -> Void
     let onAdded: () -> Void
     @Environment(EngineController.self) private var engine
-    @State private var name = ""   // 비워 두면 "원격 러너"로 저장
+    @State private var name = ""  // 비워 두면 "원격 러너"로 저장
     @State private var host = ""
     @State private var key = Runners.detectKey()
     @State private var test: Runners.TestResult = .idle
     @State private var loaded = false
     @State private var installer = RunnerInstaller()
-
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -262,11 +288,15 @@ struct AddRunnerPanel: View {
             HStack(spacing: 8) {
                 Button("연결 테스트") {
                     test = .running
-                    let h = host.trimmingCharacters(in: .whitespaces), k = key
+                    let h = host.trimmingCharacters(in: .whitespaces)
+                    let k = key
                     Task { test = await Runners.test(host: h, key: k) }
                 }
-                .buttonStyle(FillButtonStyle(bg: p.toggleBG, fg: p.text, hover: p.toggleBG.opacity(1.7),
-                                             padH: 14, padV: 7))
+                .buttonStyle(
+                    FillButtonStyle(
+                        bg: p.toggleBG, fg: p.text, hover: p.toggleBG.opacity(1.7),
+                        padH: 14, padV: 7)
+                )
                 .disabled(host.isEmpty || test == .running)
 
                 Button(action: save) {
@@ -308,19 +338,24 @@ struct AddRunnerPanel: View {
                 }
                 .buttonStyle(FillButtonStyle(bg: p.toggleBG, fg: p.text, hover: p.toggleBG.opacity(1.7)))
                 .disabled(host.isEmpty || !runnerKey.isReady)
-                Text(runnerKey.isReady
-                     ? "엔진, 러너 전용 키, 앱 설정(사양·간격·디스코드)을 복사하고 자동 실행을 등록해요. 키는 서버의 내 계정만 읽을 수 있게 저장돼요. 시작은 이 러너를 고를 때예요."
-                     : "먼저 위에서 러너 전용 키를 만들어 주세요.")
-                    .font(.system(size: 11)).foregroundStyle(p.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(
+                    runnerKey.isReady
+                        ? "엔진, 러너 전용 키, 앱 설정(사양·간격·디스코드)을 복사하고 자동 실행을 등록해요. 키는 서버의 내 계정만 읽을 수 있게 저장돼요. 시작은 이 러너를 고를 때예요."
+                        : "먼저 위에서 러너 전용 키를 만들어 주세요."
+                )
+                .font(.system(size: 11)).foregroundStyle(p.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(RunnerInstaller.StepID.allCases, id: \.self) { id in
                         let st = installer.steps[id] ?? .init()
                         HStack(alignment: .top, spacing: 7) {
-                            Image(systemName: st.state == .done ? "checkmark.circle.fill"
-                                  : st.state == .error ? "xmark.circle.fill" : st.state == .running ? "circle.dotted" : "circle")
-                                .font(.system(size: 11))
-                                .foregroundStyle(st.state == .error ? p.dotFailed : st.state == .pending ? p.secondary : p.dotSuccess)
+                            Image(
+                                systemName: st.state == .done
+                                    ? "checkmark.circle.fill"
+                                    : st.state == .error ? "xmark.circle.fill" : st.state == .running ? "circle.dotted" : "circle"
+                            )
+                            .font(.system(size: 11))
+                            .foregroundStyle(st.state == .error ? p.dotFailed : st.state == .pending ? p.secondary : p.dotSuccess)
                             Text(st.state == .pending || st.msg.isEmpty ? id.title : st.msg)
                                 .font(.system(size: 11.5)).fixedSize(horizontal: false, vertical: true)
                                 .foregroundStyle(st.state == .error ? p.failText : st.state == .pending ? p.secondary : p.text)
@@ -344,7 +379,8 @@ struct AddRunnerPanel: View {
             // 설치가 끝나면 바로 연결 테스트까지
             if case .finished(true, _) = new {
                 test = .running
-                let h = host.trimmingCharacters(in: .whitespaces), k = key
+                let h = host.trimmingCharacters(in: .whitespaces)
+                let k = key
                 Task { test = await Runners.test(host: h, key: k) }
             }
         }
@@ -365,7 +401,9 @@ struct AddRunnerPanel: View {
                     Text("서버에는 내 키 대신 \"서버 만들기만 되는\" 키를 올려요. 서버가 털려도 계정의 다른 것은 건드릴 수 없어요. 오라클 계정에 seatwatch-runner 사용자와 그룹·정책이 만들어져요.")
                         .font(.system(size: 11)).foregroundStyle(p.secondary).fixedSize(horizontal: false, vertical: true)
                     if OracleSetup.isConfigured {
-                        Button { runnerKey.start() } label: {
+                        Button {
+                            runnerKey.start()
+                        } label: {
                             Text("브라우저로 로그인해서 만들기").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity)
                         }
                         .buttonStyle(FillButtonStyle(bg: p.primaryBG, fg: p.primaryText, hover: p.primaryBG.opacity(0.88)))
@@ -379,10 +417,13 @@ struct AddRunnerPanel: View {
                         ForEach(runnerKey.stepIDs, id: \.self) { id in
                             let st = runnerKey.steps[id] ?? .init()
                             HStack(spacing: 7) {
-                                Image(systemName: st.state == .done || st.state == .skip ? "checkmark.circle.fill"
-                                      : st.state == .error ? "xmark.circle.fill" : st.state == .running ? "circle.dotted" : "circle")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(st.state == .error ? p.dotFailed : st.state == .pending ? p.secondary : p.dotSuccess)
+                                Image(
+                                    systemName: st.state == .done || st.state == .skip
+                                        ? "checkmark.circle.fill"
+                                        : st.state == .error ? "xmark.circle.fill" : st.state == .running ? "circle.dotted" : "circle"
+                                )
+                                .font(.system(size: 11))
+                                .foregroundStyle(st.state == .error ? p.dotFailed : st.state == .pending ? p.secondary : p.dotSuccess)
                                 Text(st.state == .pending || st.msg.isEmpty ? id.title : st.msg)
                                     .font(.system(size: 11.5)).lineLimit(2)
                                     .foregroundStyle(st.state == .error ? p.failText : st.state == .pending ? p.secondary : p.text)
@@ -412,9 +453,10 @@ struct AddRunnerPanel: View {
     }
 
     private func save() {
-        let new = RemoteRunner(name: name.isEmpty ? "원격 러너" : name,
-                               host: host.trimmingCharacters(in: .whitespaces),
-                               key: (key as NSString).expandingTildeInPath)
+        let new = RemoteRunner(
+            name: name.isEmpty ? "원격 러너" : name,
+            host: host.trimmingCharacters(in: .whitespaces),
+            key: (key as NSString).expandingTildeInPath)
         if let old = editing {
             Runners.replace(old, with: new)
             // 지금 쓰는 러너의 연결 정보를 바꿨으면 새 주소·키로 다시 붙는다

@@ -34,18 +34,21 @@ cp App/Assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 lipo -create -output "$GO_OUT/seatwatch-setup" "$GO_OUT/seatwatch-setup-arm64" "$GO_OUT/seatwatch-setup-amd64"
 cp "$GO_OUT/seatwatch-setup" "$APP/Contents/Resources/seatwatch-setup"
 
-cat > "$APP/Contents/Info.plist" <<'PLIST'
+# 버전: release.sh 가 VERSION 을 넘긴다. 빌드 번호는 커밋 수.
+VERSION="${VERSION:-0.1.0}"
+BUILD_NUMBER="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
+cat >"$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>CFBundleExecutable</key><string>Seatwatch</string>
-  <key>CFBundleIdentifier</key><string>local.seatwatch</string>
+  <key>CFBundleIdentifier</key><string>seatwatch</string>
   <key>CFBundleName</key><string>Seatwatch</string>
   <key>CFBundleDisplayName</key><string>Seatwatch</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+  <key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>CFBundleIconFile</key><string>AppIcon</string>

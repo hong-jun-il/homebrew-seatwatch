@@ -13,9 +13,10 @@ enum AppSettings {
         static let name = "instanceName"
         static let autoStart = "autoStart"
         static let remoteHost = "remoteHost"
-        static let remoteKey = "remoteKey"
+        static let remoteIdentity = "remoteKey"  // 저장 이름은 그대로 (예전 설정과 호환)
         static let discordWebhook = "discordWebhook"
         static let recordAttempts = "recordAttempts"
+        static let shareStats = "shareStats"
     }
 
     static var discordWebhook: String {
@@ -56,7 +57,7 @@ enum AppSettings {
         (defaults.string(forKey: Key.remoteHost) ?? "").trimmingCharacters(in: .whitespaces)
     }
     static var remoteKey: String {
-        let k = defaults.string(forKey: Key.remoteKey) ?? ""
+        let k = defaults.string(forKey: Key.remoteIdentity) ?? ""
         return k.isEmpty ? NSHomeDirectory() + "/.ssh/oci_ed25519" : (k as NSString).expandingTildeInPath
     }
 
@@ -66,16 +67,34 @@ enum AppSettings {
         ("Oracle Linux 9", "Oracle Linux", "9"),
     ]
 
+    /// 예전 앱 식별자. 0.1.0 전 개발 빌드는 이 이름으로 설정을 저장했다.
+    static let legacyDomain = "local.seatwatch"
+
+    /// 앱 식별자를 local.seatwatch → seatwatch 로 바꾸면서, 예전 설정(웹후크·러너 목록·찾기 대상·메뉴 막대 위치 등)을
+    /// 한 번만 새 식별자로 옮긴다. 새 쪽에 이미 있는 값은 덮어쓰지 않고, 예전 설정 파일은 그대로 둔다.
+    static func migrateLegacyDomain() {
+        let marker = "migratedFromLegacyDomain"
+        guard let id = Bundle.main.bundleIdentifier, id != legacyDomain,
+            !defaults.bool(forKey: marker),
+            let old = defaults.persistentDomain(forName: legacyDomain)
+        else { return }
+        let current = defaults.persistentDomain(forName: id) ?? [:]
+        for (k, v) in old where current[k] == nil { defaults.set(v, forKey: k) }
+        defaults.set(true, forKey: marker)
+    }
+
     static func register() {
+        migrateLegacyDomain()
         defaults.register(defaults: [
             Key.profile: "seatwatch",
-            Key.interval: 110, // 근거: docs/rate-limit.md
+            Key.interval: 110,  // 근거: docs/rate-limit.md
             Key.ocpus: 2,
             Key.memory: 12,
             Key.os: "Ubuntu 24.04",
             Key.name: "a1-free",
             Key.autoStart: true,
             Key.recordAttempts: true,
+            Key.shareStats: true,  // 익명 사용 통계 (README 에 명시)
         ])
     }
 
@@ -126,6 +145,7 @@ struct SettingsDraft: Equatable {
     var autoStart = true
     var discordWebhook = ""
     var recordAttempts = true
+    var shareStats = true
 
     static func load() -> SettingsDraft {
         let d = AppSettings.defaults
@@ -139,7 +159,8 @@ struct SettingsDraft: Equatable {
             name: d.string(forKey: K.name) ?? "a1-free",
             autoStart: d.bool(forKey: K.autoStart),
             discordWebhook: d.string(forKey: K.discordWebhook) ?? "",
-            recordAttempts: d.bool(forKey: K.recordAttempts))
+            recordAttempts: d.bool(forKey: K.recordAttempts),
+            shareStats: d.bool(forKey: K.shareStats))
     }
 
     func save() {
@@ -154,6 +175,7 @@ struct SettingsDraft: Equatable {
         d.set(autoStart, forKey: K.autoStart)
         d.set(discordWebhook.trimmingCharacters(in: .whitespacesAndNewlines), forKey: K.discordWebhook)
         d.set(recordAttempts, forKey: K.recordAttempts)
+        d.set(shareStats, forKey: K.shareStats)
     }
 }
 
@@ -235,10 +257,13 @@ struct SettingsView: View {
                     Button("Finder에서 보기") { AppSettings.revealRecords() }
                         .pointerCursor()
                 }
+                Toggle("익명 사용 통계 보내기", isOn: $draft.shareStats)
+                Text("리전·찾는 종류·상태만 보내고, 리전별로 몇 명이 찾고 있는지 보여 주는 데 써요")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
-        .scrollContentBackground(.hidden) // 팝오버 재질이 비치도록
+        .scrollContentBackground(.hidden)  // 팝오버 재질이 비치도록
     }
 
     /// 맨 아래 고정 저장 막대: 바뀐 게 있을 때만 버튼이 켜진다
@@ -248,9 +273,12 @@ struct SettingsView: View {
                 .font(.system(size: 11)).foregroundStyle(.secondary)
                 .lineLimit(1)
             Spacer(minLength: 0)
-            Button("되돌리기") { draft = saved; testResult = "" }
-                .pointerCursor()
-                .disabled(!dirty)
+            Button("되돌리기") {
+                draft = saved
+                testResult = ""
+            }
+            .pointerCursor()
+            .disabled(!dirty)
             Button("저장") { save() }
                 .keyboardShortcut(.defaultAction)
                 .pointerCursor()
@@ -265,7 +293,7 @@ struct SettingsView: View {
     private func save() {
         draft.save()
         saved = draft
-        engine.applySettings() // 엔진만 새 설정으로 갈아 끼운다 (앱 재시작 없음)
+        engine.applySettings()  // 엔진만 새 설정으로 갈아 끼운다 (앱 재시작 없음)
         justSaved = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { justSaved = false }
     }

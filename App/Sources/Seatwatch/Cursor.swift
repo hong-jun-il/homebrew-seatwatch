@@ -19,11 +19,17 @@ struct PointerCursor: ViewModifier {
             content.pointerStyle(active && isEnabled ? .link : nil)
         } else {
             content
-                .onHover { hovering = $0; update() }
+                .onHover {
+                    hovering = $0
+                    update()
+                }
                 .onChange(of: isEnabled) { update() }
                 .onChange(of: active) { update() }
                 .onDisappear {
-                    if pushed { NSCursor.pop(); pushed = false }
+                    if pushed {
+                        NSCursor.pop()
+                        pushed = false
+                    }
                 }
         }
     }

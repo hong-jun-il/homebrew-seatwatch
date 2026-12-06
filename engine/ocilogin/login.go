@@ -85,7 +85,7 @@ func Login(ctx context.Context, opt Options) (*Session, error) {
 
 	jwk, err := publicJWK(&key.PublicKey)
 	if err != nil {
-		ln.Close()
+		_ = ln.Close() // 포트가 열리는지만 본 것이라 닫기 실패는 상관없다
 		return nil, err
 	}
 	q := url.Values{
@@ -123,11 +123,11 @@ func Login(ctx context.Context, opt Options) (*Session, error) {
 		}
 	})
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-	go srv.Serve(ln)
+	go func() { _ = srv.Serve(ln) }() // Shutdown 하면 ErrServerClosed 로 끝난다
 	defer func() {
 		sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		srv.Shutdown(sctx)
+		_ = srv.Shutdown(sctx) // 로그인은 이미 끝났고, 못 닫아도 프로세스가 끝나면 정리된다
 	}()
 
 	if err := opt.OpenBrowser(loginURL); err != nil {
@@ -167,7 +167,7 @@ func (s *Session) Provider() (common.ConfigurationProvider, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	cleanup := func() { os.RemoveAll(dir) }
+	cleanup := func() { _ = os.RemoveAll(dir) } // 임시 폴더라 못 지워도 OS 가 정리한다
 	keyPath := filepath.Join(dir, "key.pem")
 	tokPath := filepath.Join(dir, "token")
 	cfgPath := filepath.Join(dir, "config")

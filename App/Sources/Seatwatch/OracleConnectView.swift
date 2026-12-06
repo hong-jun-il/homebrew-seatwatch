@@ -23,8 +23,11 @@ struct ConnectOracleCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(FillButtonStyle(bg: p.successBG, fg: p.text, hover: p.rowSelectedBG,
-                                     font: .system(size: 12), padH: 0, padV: 0, radius: 9))
+        .buttonStyle(
+            FillButtonStyle(
+                bg: p.successBG, fg: p.text, hover: p.rowSelectedBG,
+                font: .system(size: 12), padH: 0, padV: 0, radius: 9)
+        )
         .padding(.horizontal, 12).padding(.top, 12)
     }
 }
@@ -37,11 +40,13 @@ struct OracleConnectPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PanelHeader(p: p, title: "오라클 계정 연결", onBack: {
-                if setup.phase == .running { return } // 진행 중에는 취소 버튼으로만 나간다
-                setup.reset()
-                onBack()
-            })
+            PanelHeader(
+                p: p, title: "오라클 계정 연결",
+                onBack: {
+                    if setup.phase == .running { return }  // 진행 중에는 취소 버튼으로만 나간다
+                    setup.reset()
+                    onBack()
+                })
             if setup.phase == .idle { intro } else { progress }
         }
     }
@@ -95,7 +100,9 @@ struct OracleConnectPanel: View {
                     .padding(.horizontal, 12).padding(.top, 12)
             }
 
-            Button { setup.start() } label: {
+            Button {
+                setup.start()
+            } label: {
                 Text("브라우저로 로그인").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity)
             }
             .buttonStyle(FillButtonStyle(bg: p.primaryBG, fg: p.primaryText, hover: p.primaryBG.opacity(0.88), padV: 8))
@@ -150,7 +157,9 @@ struct OracleConnectPanel: View {
             HStack(spacing: 8) {
                 switch setup.phase {
                 case .running:
-                    Button { setup.cancel() } label: {
+                    Button {
+                        setup.cancel()
+                    } label: {
                         Text("취소").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(FillButtonStyle(bg: p.toggleBG, fg: p.text, hover: p.toggleBG.opacity(1.7), padV: 8))
@@ -168,11 +177,16 @@ struct OracleConnectPanel: View {
                     .buttonStyle(FillButtonStyle(bg: p.primaryBG, fg: p.primaryText, hover: p.primaryBG.opacity(0.88), padV: 8))
                     .keyboardShortcut(.defaultAction)
                 default:
-                    Button { setup.reset() } label: {
+                    Button {
+                        setup.reset()
+                    } label: {
                         Text("다시 시도").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(FillButtonStyle(bg: p.primaryBG, fg: p.primaryText, hover: p.primaryBG.opacity(0.88), padV: 8))
-                    GhostButton(p: p, title: "닫기") { setup.reset(); onBack() }
+                    GhostButton(p: p, title: "닫기") {
+                        setup.reset()
+                        onBack()
+                    }
                 }
             }
             .padding(12)

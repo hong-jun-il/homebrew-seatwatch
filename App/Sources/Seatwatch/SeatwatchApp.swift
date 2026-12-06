@@ -8,7 +8,7 @@ struct SeatwatchApp: App {
 
     init() {
         AppSettings.register()
-        MainActor.assumeIsolated { Runners.migrate() } // 예전에 defaults 로만 켠 원격 러너를 목록에 올림
+        MainActor.assumeIsolated { Runners.migrate() }  // 예전에 defaults 로만 켠 원격 러너를 목록에 올림
     }
 
     var body: some Scene {
@@ -42,7 +42,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var sigterm: DispatchSourceSignal?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)   // Dock 아이콘 없이 메뉴 막대에만
+        NSApp.setActivationPolicy(.accessory)  // Dock 아이콘 없이 메뉴 막대에만
+        LoginItem.enableOnFirstLaunch()  // 기본으로 로그인 시 자동 실행
+        FirstLaunch.openPopoverOnce()  // 처음 실행하면 팝오버를 펼쳐서 어디 있는지 보여 준다
         // `kill` / 로그아웃으로 종료될 때도 엔진을 같이 끈다 (안 그러면 엔진이 고아로 남는다)
         signal(SIGTERM, SIG_IGN)
         let src = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
@@ -92,8 +94,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // SEATWATCH_PREVIEW_SCREEN=runners 면 러너 선택 화면으로 연다
             let start: PopoverView.Screen? = ProcessInfo.processInfo.environment["SEATWATCH_PREVIEW_SCREEN"] == "runners" ? .runners : nil
             let host = NSHostingView(rootView: PopoverView(start: start).environment(EngineController.shared))
-            let w = NSWindow(contentRect: NSRect(x: 200 + i * 360, y: 300, width: 320, height: 480),
-                             styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+            let w = NSWindow(
+                contentRect: NSRect(x: 200 + i * 360, y: 300, width: 320, height: 480),
+                styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
             w.title = "Seatwatch 미리보기 · \(title)"
             w.appearance = NSAppearance(named: appearance)
             w.isReleasedWhenClosed = false
@@ -115,5 +118,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             previewWindows.append(w)
         }
         NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+enum FirstLaunch {
+    private static let key = "popoverShownOnce"
+
+    /// 처음 실행할 때 한 번만 메뉴 막대 팝오버를 연다.
+    /// SwiftUI MenuBarExtra 에는 여는 API 가 없어서, 상태 막대 버튼을 찾아 눌러 준다.
+    @MainActor static func openPopoverOnce() {
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        // 상태 막대 아이템이 자리 잡을 때까지 잠깐 기다린다
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            let button = NSApp.windows
+                .filter { $0.className.contains("NSStatusBarWindow") }
+                .compactMap { $0.contentView.flatMap(findButton) }
+                .first
+            guard let button else { return }
+            UserDefaults.standard.set(true, forKey: key)
+            button.performClick(nil)
+        }
+    }
+
+    private static func findButton(in view: NSView) -> NSStatusBarButton? {
+        if let b = view as? NSStatusBarButton { return b }
+        for v in view.subviews { if let b = findButton(in: v) { return b } }
+        return nil
     }
 }

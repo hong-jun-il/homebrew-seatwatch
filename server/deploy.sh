@@ -22,7 +22,7 @@ REMOTE=/home/ubuntu/seatwatch
 cfg() { awk -v p="[$1]" -v k="$2" '$0==p{f=1;next}/^\[/{f=0}f{key=$0;sub(/[ \t]*=.*/,"",key);if(key==k){sub(/^[^=]*=[ \t]*/,"");print;exit}}' ~/.oci/config; }
 
 # 디스코드 웹후크: 환경변수로 주거나, 맥 앱 설정에 넣어 둔 값을 쓴다
-DISCORD_WEBHOOK_URL="${DISCORD_WEBHOOK_URL:-$(defaults read local.seatwatch discordWebhook 2>/dev/null || true)}"
+DISCORD_WEBHOOK_URL="${DISCORD_WEBHOOK_URL:-$(defaults read seatwatch discordWebhook 2>/dev/null || defaults read local.seatwatch discordWebhook 2>/dev/null || true)}"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -31,9 +31,12 @@ ENV_FILE="$TMP/seatwatch.env"
 if [ -n "$API_PROFILE" ]; then
   # API 키 방식: 그 프로필만 담은 설정 파일과 키를 올린다 (키 경로는 러너 기준으로 바꿈)
   for k in user fingerprint key_file tenancy region; do
-    [ -n "$(cfg "$API_PROFILE" "$k")" ] || { echo "~/.oci/config [$API_PROFILE] 에 $k 가 없습니다"; exit 1; }
+    [ -n "$(cfg "$API_PROFILE" "$k")" ] || {
+      echo "~/.oci/config [$API_PROFILE] 에 $k 가 없습니다"
+      exit 1
+    }
   done
-  cat > "$TMP/oci-config" <<EOF
+  cat >"$TMP/oci-config" <<EOF
 [$API_PROFILE]
 user=$(cfg "$API_PROFILE" user)
 fingerprint=$(cfg "$API_PROFILE" fingerprint)
@@ -45,12 +48,15 @@ EOF
 OCI_CLI_CONFIG_FILE=$REMOTE/oci/config"
 else
   TENANCY="$(cfg seatwatch tenancy)"
-  [ -n "$TENANCY" ] || { echo "~/.oci/config 의 [seatwatch] tenancy 를 못 찾았습니다"; exit 1; }
+  [ -n "$TENANCY" ] || {
+    echo "~/.oci/config 의 [seatwatch] tenancy 를 못 찾았습니다"
+    exit 1
+  }
   AUTH_LINES="OCI_AUTH=instance_principal
 TENANCY_ID=$TENANCY"
 fi
 
-cat > "$ENV_FILE" <<EOF
+cat >"$ENV_FILE" <<EOF
 $AUTH_LINES
 SSH_KEY=$REMOTE/target_key.pub
 LOG_FILE=$REMOTE/seatwatch.log
@@ -65,7 +71,7 @@ EOF
 JOBS=""
 if [ -f server/jobs.json ]; then
   JOBS=server/jobs.json
-  echo "JOBS_FILE=$REMOTE/jobs.json" >> "$ENV_FILE"
+  echo "JOBS_FILE=$REMOTE/jobs.json" >>"$ENV_FILE"
 fi
 
 # 러너(OCI E2.1.Micro, GCP e2-micro 모두)는 x86_64 리눅스라 그 대상으로 빌드한다

@@ -3,8 +3,8 @@ import Foundation
 /// 원격 러너 하나: 엔진이 systemd 서비스로 도는 서버. 앱은 SSH 로 이벤트를 따라 읽는다.
 struct RemoteRunner: Codable, Identifiable, Equatable, Hashable {
     var name: String
-    var host: String   // user@주소
-    var key: String    // SSH 개인키 경로
+    var host: String  // user@주소
+    var key: String  // SSH 개인키 경로
     var id: String { host }
 }
 
@@ -18,7 +18,8 @@ enum Runners {
     static var list: [RemoteRunner] {
         get {
             guard let data = d.data(forKey: listKey),
-                  let v = try? JSONDecoder().decode([RemoteRunner].self, from: data) else { return [] }
+                let v = try? JSONDecoder().decode([RemoteRunner].self, from: data)
+            else { return [] }
             return v
         }
         set { d.set(try? JSONEncoder().encode(newValue), forKey: listKey) }
@@ -33,7 +34,7 @@ enum Runners {
 
     static func setActive(_ r: RemoteRunner?) {
         d.set(r?.host ?? "", forKey: AppSettings.Key.remoteHost)
-        if let r { d.set(r.key, forKey: AppSettings.Key.remoteKey) }
+        if let r { d.set(r.key, forKey: AppSettings.Key.remoteIdentity) }
     }
 
     static func add(_ r: RemoteRunner) {
@@ -88,12 +89,17 @@ enum Runners {
     static func test(host: String, key: String) async -> TestResult {
         let started = Date()
         let script = "systemctl is-active seatwatch 2>/dev/null; test -f ~/seatwatch/seatwatch-engine && echo ENGINE_OK"
-        let r = await RunnerInstaller.exec("/usr/bin/ssh", ["-i", (key as NSString).expandingTildeInPath,
-                       "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=8",
-                       host, script])
+        let r = await RunnerInstaller.exec(
+            "/usr/bin/ssh",
+            [
+                "-i", (key as NSString).expandingTildeInPath,
+                "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=8",
+                host, script,
+            ])
         let status = r.status
         let ms = Int(Date().timeIntervalSince(started) * 1000)
-        let o = r.out, e = r.err
+        let o = r.out
+        let e = r.err
         if status == 255 {
             let last = e.split(separator: "\n").last.map(String.init) ?? "연결 실패"
             return .fail("연결하지 못했어요 · \(RunnerInstaller.Result.friendly(last))")

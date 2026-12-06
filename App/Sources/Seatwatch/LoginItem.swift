@@ -36,3 +36,17 @@ struct LoginItemToggle: View {
         }
     }
 }
+
+enum LoginItem {
+    private static let didSetKey = "loginItemDefaultApplied"
+
+    /// 처음 실행할 때 한 번만 로그인 항목에 등록한다 (기본값 켬).
+    /// 그 뒤로는 사용자가 설정에서 끈 걸 존중해서 다시 켜지 않는다.
+    /// /Applications 밖(개발 빌드)에서 돌 때는 건드리지 않는다.
+    static func enableOnFirstLaunch() {
+        let d = UserDefaults.standard
+        guard !d.bool(forKey: didSetKey), Bundle.main.bundlePath.hasPrefix("/Applications/") else { return }
+        d.set(true, forKey: didSetKey)
+        if SMAppService.mainApp.status != .enabled { try? SMAppService.mainApp.register() }
+    }
+}

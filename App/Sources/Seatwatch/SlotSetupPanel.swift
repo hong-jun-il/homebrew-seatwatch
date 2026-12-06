@@ -62,8 +62,10 @@ struct SlotSetupPanel: View {
                                 } label: {
                                     Text("\(n)코어").font(.system(size: 11.5, weight: .semibold))
                                         .frame(maxWidth: .infinity).padding(.vertical, 4)
-                                        .background(ocpus == n ? Color.white.opacity(p.dark ? 0.16 : 1) : .clear,
-                                                    in: RoundedRectangle(cornerRadius: 5))
+                                        .background(
+                                            ocpus == n ? Color.white.opacity(p.dark ? 0.16 : 1) : .clear,
+                                            in: RoundedRectangle(cornerRadius: 5)
+                                        )
                                         .shadow(color: .black.opacity(ocpus == n ? 0.12 : 0), radius: 1, y: 1)
                                         .foregroundStyle(ocpus == n ? p.text : p.muted)
                                         .contentShape(Rectangle())
@@ -119,8 +121,11 @@ struct SlotSetupPanel: View {
                 Button(action: start) {
                     Text("찾기 시작").font(.system(size: 12, weight: .semibold))
                 }
-                .buttonStyle(FillButtonStyle(bg: p.primaryBG, fg: p.primaryText, hover: p.primaryBG.opacity(0.88),
-                                             padH: 12, padV: 6))
+                .buttonStyle(
+                    FillButtonStyle(
+                        bg: p.primaryBG, fg: p.primaryText, hover: p.primaryBG.opacity(0.88),
+                        padH: 12, padV: 6)
+                )
                 .keyboardShortcut(.defaultAction)
                 .disabled(trimmedName.isEmpty)
             }
@@ -133,8 +138,9 @@ struct SlotSetupPanel: View {
     private var trimmedName: String { name.trimmingCharacters(in: .whitespaces) }
 
     private var subtitle: String {
-        isARM ? "남은 무료 한도 \(slot.capOCPUs)코어 · \(slot.capMemory)GB"
-              : "무료 \(SearchTarget.microFreeCount)대 중 남은 \(slot.capOCPUs)대"
+        isARM
+            ? "남은 무료 한도 \(slot.capOCPUs)코어 · \(slot.capMemory)GB"
+            : "무료 \(SearchTarget.microFreeCount)대 중 남은 \(slot.capOCPUs)대"
     }
 
     /// 코어를 남기면 남은 자리에 메모리를 최소 1GB 남긴다
@@ -147,11 +153,12 @@ struct SlotSetupPanel: View {
     }
 
     private var note: String {
-        let leftO = slot.capOCPUs - ocpus, leftM = slot.capMemory - memory
+        let leftO = slot.capOCPUs - ocpus
+        let leftM = slot.capMemory - memory
         if leftO > 0 { return "잡고 나면 남은 \(leftO)코어 · \(leftM)GB가 새 빈 자리로 생겨요." }
         if leftM > 0 { return "코어를 다 쓰면 남은 메모리는 다른 서버에 쓸 수 없어요." }
         return slot.capOCPUs == SearchTarget.armFreeOCPUs
-            ? "무료 한도를 전부 써요. 나눠 잡으려면 1\u{2060}코어를 고르세요." // 1 과 코어가 줄바꿈으로 갈리지 않게
+            ? "무료 한도를 전부 써요. 나눠 잡으려면 1\u{2060}코어를 고르세요."  // 1 과 코어가 줄바꿈으로 갈리지 않게
             : "남은 무료 한도를 전부 써요."
     }
 
@@ -170,7 +177,9 @@ struct SlotSetupPanel: View {
 
     private func start() {
         guard !trimmedName.isEmpty else { return }
-        onStart(SearchTarget(kind: slot.kind, name: trimmedName,
-                             ocpus: isARM ? ocpus : 1, memory: isARM ? memory : 1, os: os))
+        onStart(
+            SearchTarget(
+                kind: slot.kind, name: trimmedName,
+                ocpus: isARM ? ocpus : 1, memory: isARM ? memory : 1, os: os))
     }
 }

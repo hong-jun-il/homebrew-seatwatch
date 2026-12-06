@@ -73,7 +73,11 @@ struct SearchTarget: Codable, Equatable {
     static let microFreeCount = 2
 
     init(kind: Kind, name: String, ocpus: Int = 2, memory: Int = 12, os: String = "Ubuntu 24.04") {
-        self.kind = kind; self.name = name; self.ocpus = ocpus; self.memory = memory; self.os = os
+        self.kind = kind
+        self.name = name
+        self.ocpus = ocpus
+        self.memory = memory
+        self.os = os
     }
 
     // 예전에 저장한 값({kind, name} 만 있음)도 읽히게 빠진 칸은 기본값으로
@@ -88,8 +92,9 @@ struct SearchTarget: Codable, Equatable {
 
     /// 기본 ARM 대상 (예전 설정 화면에 저장해 둔 값이 있으면 그것을 기본값으로)
     static var arm: SearchTarget {
-        SearchTarget(kind: .arm, name: AppSettings.serverName, ocpus: AppSettings.legacyOCPUs,
-                     memory: AppSettings.legacyMemory, os: AppSettings.legacyOS)
+        SearchTarget(
+            kind: .arm, name: AppSettings.serverName, ocpus: AppSettings.legacyOCPUs,
+            memory: AppSettings.legacyMemory, os: AppSettings.legacyOS)
     }
 
     var shape: String { kind == .arm ? Self.armShape : Self.microShape }
@@ -110,7 +115,8 @@ struct SearchTarget: Codable, Equatable {
     private static let key = "searchTarget"
     static var saved: SearchTarget {
         guard let d = UserDefaults.standard.data(forKey: key),
-              let t = try? JSONDecoder().decode(SearchTarget.self, from: d) else { return .arm }
+            let t = try? JSONDecoder().decode(SearchTarget.self, from: d)
+        else { return .arm }
         return t
     }
     func save() {
@@ -128,8 +134,9 @@ struct Verdict: Equatable {
 
     static func of(_ m: ServerMetrics?, payg: Bool) -> Verdict {
         guard let m, m.hours > 0, m.cpu != nil || m.mem != nil || m.net != nil else {
-            return Verdict(tone: .note, label: "확인 중", title: "아직 모인 지표가 없어요",
-                           body: "서버가 켜지고 한 시간쯤 지나면 오라클 모니터링에 지표가 쌓여요.")
+            return Verdict(
+                tone: .note, label: "확인 중", title: "아직 모인 지표가 없어요",
+                body: "서버가 켜지고 한 시간쯤 지나면 오라클 모니터링에 지표가 쌓여요.")
         }
         // 오라클 기준: 셋 다 20% 미만이면 회수 대상. 메모리는 A1 만 본다.
         var high: [(String, Double)] = []
@@ -152,11 +159,13 @@ struct Verdict: Equatable {
             return Verdict(tone: .ok, label: "안전", title: "\(top.0) 덕분에 안전해요", body: body)
         }
         if payg {
-            return Verdict(tone: .note, label: "참고", title: "사용률은 낮지만 종량제 계정이에요",
-                           body: "종량제 계정은 유휴 회수 대상이 아니에요.")
+            return Verdict(
+                tone: .note, label: "참고", title: "사용률은 낮지만 종량제 계정이에요",
+                body: "종량제 계정은 유휴 회수 대상이 아니에요.")
         }
         let left = 7 - lowStreak(m)
-        let body = left > 0
+        let body =
+            left > 0
             ? "이대로 \(left)일 더 가면 7일 기준을 채워요. 서버에서 실제로 무언가를 돌려주세요."
             : "7일 기준을 채웠어요. 언제든 회수될 수 있으니 서버에서 실제로 무언가를 돌려주세요."
         return Verdict(tone: .risk, label: "회수 위험", title: m.isARM ? "세 가지 모두 20% 미만이에요" : "CPU와 네트워크 모두 20% 미만이에요", body: body)
@@ -182,7 +191,7 @@ final class Fleet {
 
     private(set) var servers: [CloudServer] = []
     private(set) var region = ""
-    private(set) var plan = ""          // FREE_TIER, PAYG
+    private(set) var plan = ""  // FREE_TIER, PAYG
     private(set) var loaded = false
     private(set) var loading = false
     private(set) var error: String?
@@ -206,11 +215,16 @@ final class Fleet {
             defer { loading = false }
             do {
                 let data = try await Self.runEngine(["--servers"])
-                struct Out: Decodable { let region: String; let plan: String?; let servers: [CloudServer] }
+                struct Out: Decodable {
+                    let region: String
+                    let plan: String?
+                    let servers: [CloudServer]
+                }
                 let out = try JSONDecoder().decode(Out.self, from: data)
                 servers = out.servers
                 region = out.region
-                plan = out.plan ?? ""
+                // 제한 사용자 키로는 플랜을 못 읽으니, 연결할 때 기억해 둔 값으로
+                plan = out.plan ?? AppSettings.accountPlan
                 error = nil
                 loaded = true
                 for s in servers where s.running { await loadMetrics(s.id) }
@@ -259,7 +273,10 @@ final class Fleet {
     // MARK: 메인 화면 목록 (시안 2a)
 
     struct Slot: Identifiable, Equatable {
-        enum State: Equatable { case caught(CloudServer), searching, idle }
+        enum State: Equatable {
+            case caught(CloudServer)
+            case searching, idle
+        }
         let id: String
         let kind: SearchTarget.Kind
         let state: State
@@ -274,17 +291,25 @@ final class Fleet {
     /// ARM: 잡은 서버마다 한 줄, 남은 한도(합계 2코어·12GB에서 쓴 만큼 뺀 것)가 있으면 빈 자리 한 줄.
     /// AMD Micro: 2대까지. 엔진이 찾고 있는 칸은 "찾는 중".
     func slots(searching target: SearchTarget?) -> [Slot] {
+        Self.slots(for: servers, searching: target)
+    }
+
+    /// 서버 목록만으로 자리를 계산한다 (테스트하기 쉽게 상태와 분리)
+    static func slots(for servers: [CloudServer], searching target: SearchTarget?) -> [Slot] {
         var out: [Slot] = []
-        let arms = servers.filter(\.isARM), micros = servers.filter(\.isMicro)
+        let arms = servers.filter(\.isARM)
+        let micros = servers.filter(\.isMicro)
         let names = Set(servers.map(\.name))
 
         for s in arms { out.append(Slot(id: s.id, kind: .arm, state: .caught(s), targetName: s.name)) }
         let leftO = SearchTarget.armFreeOCPUs - Int(arms.reduce(0) { $0 + $1.ocpus }.rounded(.up))
         let leftM = SearchTarget.armFreeMemory - Int(arms.reduce(0) { $0 + $1.memory }.rounded(.up))
         if target?.kind == .arm || (leftO >= 1 && leftM >= 1) {
-            out.append(Slot(id: "arm-free", kind: .arm, state: target?.kind == .arm ? .searching : .idle,
-                            targetName: Self.uniqueName(AppSettings.serverName, taken: names),
-                            capOCPUs: max(0, leftO), capMemory: max(0, leftM)))
+            out.append(
+                Slot(
+                    id: "arm-free", kind: .arm, state: target?.kind == .arm ? .searching : .idle,
+                    targetName: Self.uniqueName(AppSettings.serverName, taken: names),
+                    capOCPUs: max(0, leftO), capMemory: max(0, leftM)))
         }
 
         for s in micros.prefix(SearchTarget.microFreeCount) {
@@ -296,8 +321,10 @@ final class Fleet {
             let isSearch = target?.kind == .micro && i == 0
             let name = isSearch ? (target?.name ?? "") : Self.uniqueName("amd-micro-1", taken: taken)
             taken.insert(name)
-            out.append(Slot(id: "micro-free-\(i)", kind: .micro, state: isSearch ? .searching : .idle,
-                            targetName: name, capOCPUs: left))
+            out.append(
+                Slot(
+                    id: "micro-free-\(i)", kind: .micro, state: isSearch ? .searching : .idle,
+                    targetName: name, capOCPUs: left))
         }
         // 무료 범위 밖 서버(다른 모양)도 보이게
         for s in servers where !s.isARM && !s.isMicro {
@@ -328,10 +355,14 @@ final class Fleet {
                 p.executableURL = URL(fileURLWithPath: path)
                 p.arguments = args
                 p.environment = env
-                let out = Pipe(), err = Pipe()
+                let out = Pipe()
+                let err = Pipe()
                 p.standardOutput = out
                 p.standardError = err
-                do { try p.run() } catch { cont.resume(throwing: error); return }
+                do { try p.run() } catch {
+                    cont.resume(throwing: error)
+                    return
+                }
                 let data = out.fileHandleForReading.readDataToEndOfFile()
                 let errData = err.fileHandleForReading.readDataToEndOfFile()
                 p.waitUntilExit()
@@ -362,25 +393,35 @@ final class Fleet {
         region = "ap-singapore-2"
         plan = payg ? "PAYG" : "FREE_TIER"
         loaded = true
-        let a1 = CloudServer(id: "ocid1.instance.preview-a1", name: "a1-free", shape: SearchTarget.armShape,
-                             ocpus: armSplit ? 1 : 2, memory: armSplit ? 6 : 12,
-                             state: "RUNNING", ip: "203.0.113.24", created: "2026-12-06T04:50:15Z")
+        let a1 = CloudServer(
+            id: "ocid1.instance.preview-a1", name: "a1-free", shape: SearchTarget.armShape,
+            ocpus: armSplit ? 1 : 2, memory: armSplit ? 6 : 12,
+            state: "RUNNING", ip: "203.0.113.24", created: "2026-12-06T04:50:15Z")
         servers = [a1]
         if caughtMicro {
-            servers.append(CloudServer(id: "ocid1.instance.preview-m1", name: "amd-micro-1", shape: SearchTarget.microShape,
-                                       ocpus: 1, memory: 1, state: "RUNNING", ip: "158.180.64.11", created: nil))
+            servers.append(
+                CloudServer(
+                    id: "ocid1.instance.preview-m1", name: "amd-micro-1", shape: SearchTarget.microShape,
+                    ocpus: 1, memory: 1, state: "RUNNING", ip: "158.180.64.11", created: nil))
         }
-        let cpu: [Double] = [9, 12, 8, 14, 11, 7, 10], net: [Double] = [3, 4, 2, 5, 3, 2, 4]
+        let cpu: [Double] = [9, 12, 8, 14, 11, 7, 10]
+        let net: [Double] = [3, 4, 2, 5, 3, 2, 4]
         let mem: [Double] = risk ? [19, 17, 16, 18, 15, 14, 13] : [31, 33, 30, 34, 32, 31, 33]
         let days = (0..<7).map { i in
             ServerMetrics.Day(day: "12-0\(i)", cpu: cpu[i], net: net[i], mem: mem[i])
         }
-        metrics[a1.id] = ServerMetrics(id: a1.id, shape: a1.shape, cpu: cpu.max(), net: 3.3, mem: mem.reduce(0, +) / 7,
-                                       days: days, hours: 168, fetchedAt: Date().addingTimeInterval(-300))
+        metrics[a1.id] = ServerMetrics(
+            id: a1.id, shape: a1.shape, cpu: cpu.max(), net: 3.3, mem: mem.reduce(0, +) / 7,
+            days: days, hours: 168, fetchedAt: Date().addingTimeInterval(-300))
     }
 }
 
 extension AppSettings {
+    /// 계정 플랜 (FREE_TIER, PAYG). 오라클 계정 연결 마법사가 로그인 세션으로 읽어 저장한다.
+    static var accountPlan: String {
+        get { defaults.string(forKey: "accountPlan") ?? "" }
+        set { defaults.set(newValue, forKey: "accountPlan") }
+    }
     /// ARM 기본 이름. 예전 설정 화면의 "인스턴스 이름"을 기본값으로 쓴다 (설정 화면에서는 빠짐, 시안 4d)
     static var serverName: String {
         let n = defaults.string(forKey: Key.name) ?? ""
