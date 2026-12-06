@@ -138,49 +138,23 @@ final class RunnerInstaller {
 
         // 4. 서비스 등록 (설치만. 이미 돌고 있었으면 새 엔진으로 다시 켠다)
         set(.service, .running, "등록하는 중…")
-        let script = """
-            set -e
-            cd ~/seatwatch
-            WAS=0; systemctl is-active --quiet seatwatch && WAS=1
-            sudo systemctl stop seatwatch 2>/dev/null || true
-            mv -f seatwatch-engine.new seatwatch-engine && chmod 755 seatwatch-engine
-            mv -f config key.pem oci/ && chmod 600 oci/config oci/key.pem seatwatch.env
-            [ -f attempts.jsonl ] || { [ -f attempts.upload ] && mv attempts.upload attempts.jsonl; }; rm -f attempts.upload
-            touch events.jsonl
-            sudo tee /etc/systemd/system/seatwatch.service >/dev/null <<UNIT
-            [Unit]
-            Description=Seatwatch - OCI capacity watcher
-            After=network-online.target
-            Wants=network-online.target
-
-            [Service]
-            User=$(id -un)
-            WorkingDirectory=$HOME/seatwatch
-            EnvironmentFile=$HOME/seatwatch/seatwatch.env
-            Environment=SEATWATCH_JSON=1
-            ExecStart=$HOME/seatwatch/seatwatch-engine
-            StandardOutput=append:$HOME/seatwatch/events.jsonl
-            StandardError=journal
-            Restart=on-failure
-            RestartSec=300
-
-            [Install]
-            WantedBy=multi-user.target
-            UNIT
-            sudo tee /etc/logrotate.d/seatwatch >/dev/null <<ROT
-            $HOME/seatwatch/events.jsonl {
-                size 10M
-                rotate 1
-                copytruncate
-                missingok
-                notifempty
-            }
-            ROT
-            sudo systemctl daemon-reload
-            # 켜 둘지는 러너를 고를 때 정한다. 설치만 한 러너가 재부팅 때 혼자 켜지지 않게 enable 하지 않는다
-            if [ "$WAS" = 1 ]; then sudo systemctl enable --now seatwatch >/dev/null 2>&1 && echo RESTARTED; else sudo systemctl disable seatwatch >/dev/null 2>&1 || true; fi
-            echo INSTALL_OK
-            """
+        let script =
+            Self.serviceFiles + """
+                set -e
+                cd ~/seatwatch
+                WAS=0; systemctl is-active --quiet seatwatch && WAS=1
+                sudo systemctl stop seatwatch 2>/dev/null || true
+                mv -f seatwatch-engine.new seatwatch-engine && chmod 755 seatwatch-engine
+                mv -f config key.pem oci/ && chmod 600 oci/config oci/key.pem seatwatch.env
+                [ -f attempts.jsonl ] || { [ -f attempts.upload ] && mv attempts.upload attempts.jsonl; }; rm -f attempts.upload
+                touch events.jsonl
+                render_unit | sudo tee /etc/systemd/system/seatwatch.service >/dev/null
+                render_rot | sudo tee /etc/logrotate.d/seatwatch >/dev/null
+                sudo systemctl daemon-reload
+                # 켜 둘지는 러너를 고를 때 정한다. 설치만 한 러너가 재부팅 때 혼자 켜지지 않게 enable 하지 않는다
+                if [ "$WAS" = 1 ]; then sudo systemctl enable --now seatwatch >/dev/null 2>&1 && echo RESTARTED; else sudo systemctl disable seatwatch >/dev/null 2>&1 || true; fi
+                echo INSTALL_OK
+                """
         let svc = await Self.exec("/usr/bin/ssh", ssh + [host, "bash -s"], stdin: script)
         guard svc.status == 0, svc.out.contains("INSTALL_OK") else { return fail(.service, "자동 실행을 등록하지 못했어요 · \(svc.lastErr)") }
         set(.service, .done, svc.out.contains("RESTARTED") ? "새 엔진으로 다시 시작함" : "등록됨 · 이 러너를 고르면 시작해요")
@@ -216,7 +190,46 @@ final class RunnerInstaller {
         return env.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "\n") + "\n"
     }
 
-    private static func enginePath(_ arch: String) -> String? {
+    /// 서버에 둘 서비스 설정(systemd)과 로그 정리 설정을 그리는 셸 함수. 설치와 자동 업데이트(RunnerUpdater)가 같이 쓴다.
+    /// 내용이 바뀌면 다음에 러너에 연결할 때 자동 업데이트가 서버 쪽도 새로 쓴다.
+    static let serviceFiles = """
+        render_unit() {
+        cat <<UNIT
+        [Unit]
+        Description=Seatwatch - OCI capacity watcher
+        After=network-online.target
+        Wants=network-online.target
+
+        [Service]
+        User=$(id -un)
+        WorkingDirectory=$HOME/seatwatch
+        EnvironmentFile=$HOME/seatwatch/seatwatch.env
+        Environment=SEATWATCH_JSON=1
+        ExecStart=$HOME/seatwatch/seatwatch-engine
+        StandardOutput=append:$HOME/seatwatch/events.jsonl
+        StandardError=journal
+        Restart=on-failure
+        RestartSec=300
+
+        [Install]
+        WantedBy=multi-user.target
+        UNIT
+        }
+        render_rot() {
+        cat <<ROT
+        $HOME/seatwatch/events.jsonl {
+            size 10M
+            rotate 1
+            copytruncate
+            missingok
+            notifempty
+        }
+        ROT
+        }
+
+        """
+
+    static func enginePath(_ arch: String) -> String? {
         if let p = Bundle.main.path(forResource: "seatwatch-engine", ofType: nil, inDirectory: "runner/linux-\(arch)") { return p }
         let dev = NSHomeDirectory() + "/project/seatwatch/build/Seatwatch.app/Contents/Resources/runner/linux-\(arch)/seatwatch-engine"
         return FileManager.default.fileExists(atPath: dev) ? dev : nil

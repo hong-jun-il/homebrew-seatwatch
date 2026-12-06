@@ -5,7 +5,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/oracle/oci-go-sdk/v65/common"
+	"github.com/oracle/oci-go-sdk/v65/identity"
 
 	"seatwatch/engine/ocilogin"
 )
@@ -53,13 +58,76 @@ func TestRunnerRegionFromMainProfile(t *testing.T) {
 	}
 }
 
-func TestExistingKeyNotOverwritten(t *testing.T) {
+// 지난번에 중간에 끝나 키 파일만 남았으면 지우고 이어서 한다 (여기선 로그인에서 멈춤)
+func TestLeftoverKeyFileRemoved(t *testing.T) {
 	d := t.TempDir()
-	if err := os.WriteFile(filepath.Join(d, "seatwatch_api_key.pem"), []byte("x"), 0o600); err != nil {
+	key := filepath.Join(d, "seatwatch_api_key.pem")
+	if err := os.WriteFile(key, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ev, err := collect(t, Options{Config: filepath.Join(d, "config"), Region: "ap-seoul-1"})
+	ev, err := collect(t, Options{Config: filepath.Join(d, "config"), Region: "ap-seoul-1",
+		Login: func(context.Context, string) (*ocilogin.Session, error) { return nil, errors.New("stop") }})
+	if err == nil || ev[0].Step != "login" {
+		t.Fatalf("로그인까지 가야 함: %+v", ev)
+	}
+	if _, err := os.Stat(key); !os.IsNotExist(err) {
+		t.Fatal("남은 키 파일을 지워야 함")
+	}
+	if last := ev[len(ev)-1]; last.Saved {
+		t.Fatal("실패했으니 아무것도 저장하지 않아야 함")
+	}
+	if _, err := os.Stat(filepath.Join(d, "config")); !os.IsNotExist(err) {
+		t.Fatal("설정 파일을 만들면 안 됨")
+	}
+}
+
+// 다른 프로필이 쓰는 키 파일은 지우지 않는다
+func TestKeyFileUsedByOtherProfileKept(t *testing.T) {
+	d := t.TempDir()
+	key := filepath.Join(d, "seatwatch_api_key.pem")
+	if err := os.WriteFile(key, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(d, "config")
+	if err := os.WriteFile(cfg, []byte("[other]\nkey_file="+key+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ev, err := collect(t, Options{Config: cfg, Region: "ap-seoul-1"})
 	if err == nil || ev[0].Step != "key" {
 		t.Fatalf("%+v", ev)
+	}
+	if _, err := os.Stat(key); err != nil {
+		t.Fatal("다른 프로필의 키 파일은 남겨야 함")
+	}
+}
+
+func TestRemoveProfileKeepsOthers(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config")
+	text := "# 메모\n[DEFAULT]\nregion=x\n\n[seatwatch]\nuser=u\nkey_file=k\n\n[other]\nregion=y\n"
+	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeProfile(p, "seatwatch"); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := readConfig(p)
+	if _, ok := c["seatwatch"]; ok || c["DEFAULT"]["region"] != "x" || c["other"]["region"] != "y" {
+		t.Fatalf("%v", c)
+	}
+	b, _ := os.ReadFile(p)
+	if !strings.Contains(string(b), "# 메모") {
+		t.Fatal("주석은 남겨야 함")
+	}
+}
+
+func TestKeyChoicesMarkInUse(t *testing.T) {
+	a, b := "aa:bb", "cc:dd"
+	now := time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC)
+	cs := keyChoices([]identity.ApiKey{{Fingerprint: &a, TimeCreated: &common.SDKTime{Time: now}}, {Fingerprint: &b}}, map[string]bool{b: true})
+	if len(cs) != 2 || cs[0].InUse || !cs[1].InUse || cs[0].Created == "" {
+		t.Fatalf("%+v", cs)
+	}
+	if !hasKey(cs, a) || hasKey(cs, "zz") {
+		t.Fatal("hasKey")
 	}
 }

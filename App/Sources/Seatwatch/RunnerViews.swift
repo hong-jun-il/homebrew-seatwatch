@@ -10,8 +10,35 @@ struct RunnerCard: View {
     let onChange: () -> Void
     @Environment(EngineController.self) private var engine
 
+    private var updater: RunnerUpdater { .shared }
+
     var body: some View {
         let r = Runners.active
+        VStack(spacing: 0) {
+            card(r)
+            // 러너 엔진을 바꾸지 못함 (시안 7b). 연결이 끊긴 동안은 끊김 화면이 따로 있어서 띄우지 않는다
+            if r != nil, updater.state == .failed, engine.remoteDownSince == nil {
+                HStack(spacing: 9) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("러너 엔진을 바꾸지 못했어요").font(.system(size: 12, weight: .semibold))
+                        Text("예전 엔진으로 계속 찾아요").font(.system(size: 11)).opacity(0.85)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("다시 시도") { updater.retry() }
+                        .buttonStyle(
+                            FillButtonStyle(
+                                bg: p.toggleBG, fg: p.text, hover: p.toggleBG.opacity(1.7),
+                                font: .system(size: 12, weight: .semibold), padH: 10, padV: 5))
+                }
+                .foregroundStyle(p.warnText)
+                .padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 9)
+                .background(p.warnBG, in: RoundedRectangle(cornerRadius: 10))
+                .padding(.horizontal, 12).padding(.top, 8)
+            }
+        }
+    }
+
+    private func card(_ r: RemoteRunner?) -> some View {
         Button(action: onChange) {
             HStack(spacing: 9) {
                 Image(systemName: r == nil ? "laptopcomputer" : "cloud")
@@ -20,6 +47,14 @@ struct RunnerCard: View {
                     Text("러너").font(.system(size: 10, weight: .semibold)).foregroundStyle(p.secondary)
                     Text(r.map { "\($0.name)에서 실행 중" } ?? "이 맥에서 실행 중")
                         .font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+                    // 러너 엔진을 새 버전으로 바꾸는 중 (시안 7a)
+                    if r != nil, updater.state == .updating {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.mini).scaleEffect(0.8).frame(width: 11, height: 11)
+                            Text("엔진을 새 버전으로 바꾸는 중…")
+                        }
+                        .font(.system(size: 11)).foregroundStyle(p.secondary)
+                    }
                 }
                 Spacer(minLength: 0)
                 Text("변경 ›").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(p.accent)
@@ -86,7 +121,7 @@ struct RunnerPanel: View {
                 row(id: "", name: "이 맥", tag: "기본", sub: "맥이 깨어 있을 때만 돌아요")
                 ForEach(runners) { r in
                     row(
-                        id: r.host, name: r.name, tag: "원격", sub: "\(r.host) · SSH", edit: { onEdit(r) },
+                        id: r.host, name: r.name, tag: "원격", sub: runnerSub(r), edit: { onEdit(r) },
                         delete: { pendingDelete = r }
                     )
                     .contextMenu {
@@ -158,6 +193,15 @@ struct RunnerPanel: View {
         Runners.remove(r)
         runners = Runners.list
         if selected == r.host { selected = "" }
+    }
+
+    /// 러너 줄 아래 글자: 주소 · 엔진 상태 (시안 7c). 확인한 적 없는 러너는 주소만
+    private func runnerSub(_ r: RemoteRunner) -> String {
+        switch RunnerUpdater.isUpToDate(r.host) {
+        case true?: "\(r.host) · 엔진 최신"
+        case false?: "\(r.host) · 고르면 엔진을 새로 바꿔요"
+        case nil: "\(r.host) · SSH"
+        }
     }
 
     private func row(
@@ -320,6 +364,11 @@ struct AddRunnerPanel: View {
                 .opacity(canSave ? 1 : 0.35)
             }
             .padding(12)
+            if stoppingOld, let old = editing {
+                Text("예전 서버(\(Self.hostOnly(old.host)))의 엔진을 끄고 있어요")
+                    .font(.system(size: 11)).foregroundStyle(p.secondary)
+                    .padding(.horizontal, 14).padding(.bottom, 12)
+            }
             if let msg = oldStopFailed {
                 Text(msg)
                     .font(.system(size: 11)).foregroundStyle(p.failText).textSelection(.enabled)
@@ -431,6 +480,12 @@ struct AddRunnerPanel: View {
                         Text("먼저 설정 → 오라클 계정 연결을 마쳐 주세요.")
                             .font(.system(size: 11.5)).foregroundStyle(p.warnText)
                     }
+                } else if let keys = runnerKey.pendingKeys {
+                    KeyChoicePanel(p: p, keys: keys, user: "seatwatch-runner") {
+                        runnerKey.answerKeys($0)
+                    } onCancel: {
+                        runnerKey.cancel()
+                    }
                 } else {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(runnerKey.stepIDs, id: \.self) { id in
@@ -453,7 +508,8 @@ struct AddRunnerPanel: View {
                     .background(p.cardBG, in: RoundedRectangle(cornerRadius: 9))
                     switch runnerKey.phase {
                     case .running:
-                        Button("취소") { runnerKey.cancel() }
+                        Button(runnerKey.cancelling ? "취소하는 중…" : "취소") { runnerKey.cancel() }
+                            .disabled(runnerKey.cancelling)
                             .buttonStyle(FillButtonStyle(bg: p.toggleBG, fg: p.text, hover: p.toggleBG.opacity(1.7), padH: 14, padV: 6))
                     case .finished(true, _):
                         Text("러너 전용 키를 준비했어요").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(p.successText)
@@ -461,8 +517,12 @@ struct AddRunnerPanel: View {
                         HStack {
                             Text(msg).font(.system(size: 11)).foregroundStyle(p.failText).fixedSize(horizontal: false, vertical: true)
                             Spacer()
-                            Button("다시 시도") { runnerKey.reset() }
-                                .buttonStyle(FillButtonStyle(bg: p.toggleBG, fg: p.text, hover: p.toggleBG.opacity(1.7), padH: 10, padV: 5))
+                            Button(runnerKey.resultCode == "auth_mismatch" ? "처음부터 다시" : "다시 시도") {
+                                let again = runnerKey.resultCode == "auth_mismatch"
+                                runnerKey.reset()
+                                if again { runnerKey.start(reset: true) }
+                            }
+                            .buttonStyle(FillButtonStyle(bg: p.toggleBG, fg: p.text, hover: p.toggleBG.opacity(1.7), padH: 10, padV: 5))
                         }
                     default: EmptyView()
                     }
@@ -504,10 +564,13 @@ struct AddRunnerPanel: View {
                 finishMove(old, new)
             } else {
                 oldStopFailed =
-                    "예전 서버(\(old.host))에 접속하지 못해 엔진을 끄지 못했어요. 그 서버에서 sudo systemctl disable --now seatwatch 로 직접 꺼 주세요."
+                    "예전 서버(\(Self.hostOnly(old.host)))에 접속하지 못해 엔진을 끄지 못했어요. 그 서버에서 sudo systemctl disable --now seatwatch 로 직접 꺼 주세요."
             }
         }
     }
+
+    /// user@주소 에서 주소만
+    static func hostOnly(_ host: String) -> String { host.split(separator: "@").last.map(String.init) ?? host }
 
     private func finishMove(_ old: RemoteRunner, _ new: RemoteRunner) {
         let wasActive = old.host == AppSettings.remoteHost

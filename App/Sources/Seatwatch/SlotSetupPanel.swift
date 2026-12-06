@@ -58,7 +58,8 @@ struct SlotSetupPanel: View {
                             ForEach(1...max(1, slot.capOCPUs), id: \.self) { n in
                                 Button {
                                     ocpus = n
-                                    memory = Self.defaultMemory(ocpus: n, capO: slot.capOCPUs, capM: slot.capMemory)
+                                    // 고른 메모리는 그대로 두고, 이 코어 수로 만들 수 없는 값이면 가장 가까운 값으로 맞춘다
+                                    memory = min(max(memory, Self.memMin(ocpus: n)), Self.memCap(ocpus: n, slot: slot))
                                 } label: {
                                     Text("\(n)코어").font(.system(size: 11.5, weight: .semibold))
                                         .frame(maxWidth: .infinity).padding(.vertical, 4)
@@ -80,7 +81,7 @@ struct SlotSetupPanel: View {
                     GridRow {
                         label("메모리")
                         HStack(spacing: 8) {
-                            stepButton("−", enabled: memory > 1) { memory -= 1 }
+                            stepButton("−", enabled: memory > Self.memMin(ocpus: ocpus)) { memory -= 1 }
                             Text("\(memory)GB").font(.system(size: 12.5, weight: .semibold)).monospacedDigit()
                                 .frame(minWidth: 44)
                             stepButton("+", enabled: memory < memCap) { memory += 1 }
@@ -143,13 +144,20 @@ struct SlotSetupPanel: View {
             : "무료 \(SearchTarget.microFreeCount)대 중 남은 \(slot.capOCPUs)대"
     }
 
-    /// 코어를 남기면 남은 자리에 메모리를 최소 1GB 남긴다
-    private var memCap: Int { ocpus < slot.capOCPUs ? slot.capMemory - 1 : slot.capMemory }
+    private var memCap: Int { Self.memCap(ocpus: ocpus, slot: slot) }
 
-    /// 코어당 6GB, 한도 안으로
+    /// 오라클 ARM 은 코어 하나에 메모리가 최소 1GB 라, 메모리는 코어 수보다 적게 고를 수 없다
+    static func memMin(ocpus: Int) -> Int { max(1, ocpus) }
+
+    /// 코어를 남기면 남는 코어마다 1GB 씩 남겨 둬야 남은 자리로도 서버를 만들 수 있다
+    static func memCap(ocpus: Int, slot: Fleet.Slot) -> Int {
+        max(memMin(ocpus: ocpus), slot.capMemory - max(0, slot.capOCPUs - ocpus))
+    }
+
+    /// 코어당 6GB, 고를 수 있는 범위 안으로
     private static func defaultMemory(ocpus: Int, capO: Int, capM: Int) -> Int {
-        let cap = ocpus < capO ? capM - 1 : capM
-        return max(1, min(ocpus * 6, cap))
+        let cap = max(memMin(ocpus: ocpus), capM - max(0, capO - ocpus))
+        return min(max(ocpus * 6, memMin(ocpus: ocpus)), cap)
     }
 
     private var note: String {

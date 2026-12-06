@@ -251,6 +251,8 @@ final class EngineController {
         p.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
         p.arguments = Self.sshArgs() + ["tail -n +1 -F ~/seatwatch/events.jsonl"]
         attach(p)
+        // 러너 엔진이 앱과 다른 버전이면 맞춘다 (시안 7a)
+        if let r = Runners.active { RunnerUpdater.shared.checkIfNeeded(r) }
     }
 
     static func sshArgs() -> [String] {
@@ -609,7 +611,8 @@ final class EngineController {
             waitSeconds = max(1, s)
             nextAt = (isRemote ? ts : Date()).addingTimeInterval(TimeInterval(s))
         case "stopped":
-            if isRemote, phase != .success {
+            // 러너 엔진을 새 버전으로 갈아 끼우는 동안의 멈춤은 사용자가 멈춘 게 아니다 (시안 7a)
+            if isRemote, phase != .success, ts > RunnerUpdater.shared.quietUntil || Date() > RunnerUpdater.shared.quietUntil {
                 stopClock(at: ts)
                 nextAt = nil
                 phase = .paused

@@ -17,7 +17,8 @@ final class OracleSetup {
     /// 이 모드에서 보여 줄 단계
     var stepIDs: [StepID] {
         // 앱·러너 모두 관리자 키 대신 "서버 만들기·조회만 되는" 전용 사용자의 키를 만든다
-        runner ? [.login, .user, .key, .profile, .verify] : [.login, .region, .user, .key, .profile, .network, .verify]
+        // 설정 파일(profile)은 맨 끝: 앞 단계가 실패하면 이 맥에는 아무것도 남지 않는다
+        runner ? [.login, .user, .key, .profile, .verify] : [.login, .region, .user, .key, .network, .profile, .verify]
     }
     var profile: String {
         runner
@@ -54,10 +55,26 @@ final class OracleSetup {
 
     var phase: Phase = .idle
     var steps: [StepID: Step] = [:]
+    /// 끝났을 때 실패 종류: "auth_mismatch" 면 설정은 있는데 키가 안 맞음 (시안 9d)
+    var resultCode = ""
+    /// 이 맥의 설정 파일에 프로필을 저장했는지. 실패했는데 false 면 아무것도 남지 않은 것 (시안 9b)
+    var resultSaved = false
+    /// 키 자리(3개)가 찼을 때 고를 키 목록 (시안 9f). 고르면 answerKeys 로 알려 준다
+    var pendingKeys: [KeyChoice]?
+    /// 취소를 눌러 정리(올린 키 지우기)가 끝나기를 기다리는 중
+    var cancelling = false
+
+    struct KeyChoice: Identifiable, Equatable {
+        let fingerprint: String
+        let created: Date?
+        let inUse: Bool
+        var id: String { fingerprint }
+    }
     var homeRegion = ""
     var region = "ap-chuncheon-1"
 
     private var process: Process?
+    private var input: FileHandle?
     private var buffer = Data()
 
     /// 앱 설정의 CLI 프로필이 ~/.oci/config 에 있는지 (있으면 연결된 것으로 본다)
@@ -89,10 +106,15 @@ final class OracleSetup {
         return FileManager.default.isExecutableFile(atPath: dev) ? dev : nil
     }
 
-    func start() {
+    /// reset: 이 프로필이 이미 있어도 앱이 만든 설정 칸과 키 파일을 지우고 처음부터 (시안 9d "처음부터 다시 연결")
+    func start(reset: Bool = false) {
         guard process == nil else { return }
         steps = Dictionary(uniqueKeysWithValues: StepID.allCases.map { ($0, Step()) })
         homeRegion = ""
+        resultCode = ""
+        resultSaved = false
+        pendingKeys = nil
+        cancelling = false
         buffer = Data()
         guard let tool = Self.setupPath() else {
             phase = .finished(ok: false, msg: "설정 도구를 찾지 못했어요. 앱을 다시 설치해 주세요")
@@ -105,8 +127,11 @@ final class OracleSetup {
             runner
             ? ["--runner", "--profile", profile, "--json"]
             : ["--region", region, "--profile", profile, "--json"]
+        if reset { p.arguments?.append("--reset") }
         let out = Pipe()
+        let inPipe = Pipe()
         p.standardOutput = out
+        p.standardInput = inPipe
         p.standardError = FileHandle.nullDevice
         out.fileHandleForReading.readabilityHandler = { h in
             let d = h.availableData
@@ -125,17 +150,30 @@ final class OracleSetup {
         do {
             try p.run()
             process = p
+            input = inPipe.fileHandleForWriting
             phase = .running
         } catch {
             phase = .finished(ok: false, msg: "설정을 시작하지 못했어요: \(error.localizedDescription)")
         }
     }
 
-    /// 취소: 설정 도구를 끈다 (로그인 대기 중이던 8181 포트도 함께 풀린다)
+    /// 취소: 설정 도구에 멈추라고 알린다. 도구가 그 사이 올린 키를 지우고 결과를 알려 주면 결과 화면으로 간다 (시안 9b).
+    /// (로그인 대기 중이던 8181 포트도 함께 풀린다)
     func cancel() {
-        process?.terminate()
-        process = nil
-        phase = .idle
+        guard process != nil, !cancelling else { return }
+        cancelling = true
+        if pendingKeys != nil {
+            answerKeys([])  // 키 고르기에서 취소: 빈 목록 = 취소
+        } else {
+            process?.terminate()
+        }
+    }
+
+    /// 키 자리가 찼을 때 지울 키를 알려 준다 (빈 목록이면 취소)
+    func answerKeys(_ fingerprints: [String]) {
+        pendingKeys = nil
+        let line = (try? JSONSerialization.data(withJSONObject: ["delete": fingerprints])) ?? Data("{}".utf8)
+        input?.write(line + Data("\n".utf8))
     }
 
     func reset() {
@@ -153,7 +191,15 @@ final class OracleSetup {
             guard let o = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
                 let type = o["type"] as? String
             else { continue }
-            if type == "step", let id = (o["step"] as? String).flatMap(StepID.init(rawValue:)) {
+            if type == "keys", let list = o["keys"] as? [[String: Any]] {
+                let iso = ISO8601DateFormatter()
+                pendingKeys = list.map {
+                    KeyChoice(
+                        fingerprint: $0["fingerprint"] as? String ?? "",
+                        created: ($0["created"] as? String).flatMap(iso.date(from:)),
+                        inUse: $0["inUse"] as? Bool ?? false)
+                }
+            } else if type == "step", let id = (o["step"] as? String).flatMap(StepID.init(rawValue:)) {
                 let st: StepState =
                     switch o["state"] as? String {
                     case "running": .running
@@ -171,6 +217,9 @@ final class OracleSetup {
                 homeRegion = o["home"] as? String ?? ""
                 // 제한 사용자 키로는 계정 플랜을 못 읽어서, 로그인 세션으로 읽어 온 값을 기억해 둔다
                 if let plan = o["plan"] as? String, !plan.isEmpty, !runner { AppSettings.accountPlan = plan }
+                resultCode = o["code"] as? String ?? ""
+                resultSaved = o["saved"] as? Bool ?? false
+                pendingKeys = nil
                 phase = .finished(ok: o["ok"] as? Bool ?? false, msg: o["msg"] as? String ?? "")
             }
         }
@@ -178,8 +227,11 @@ final class OracleSetup {
 
     private func didExit(_ status: Int32) {
         process = nil
-        if phase == .running {  // result 줄 없이 끝남 (취소·오류)
-            phase = .finished(ok: false, msg: "설정이 중간에 멈췄어요 (종료 코드 \(status))")
+        input = nil
+        pendingKeys = nil
+        if phase == .running {  // result 줄 없이 끝남 (오류)
+            phase = .finished(ok: false, msg: cancelling ? "취소했어요" : "설정이 중간에 멈췄어요 (종료 코드 \(status))")
         }
+        cancelling = false
     }
 }
