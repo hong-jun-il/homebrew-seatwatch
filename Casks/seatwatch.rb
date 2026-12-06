@@ -1,6 +1,6 @@
 cask "seatwatch" do
-  version "1.0.0"
-  sha256 "ca3970cfac210c719a4eb0ab08a24f304afd7e397ac178492668e70ca5b9483c"
+  version "0.1.0"
+  sha256 "7b136e7c7989301f866d2fb403ce0159bde56d108aaf465f2c2e39c427a9578c"
 
   url "https://github.com/hong-jun-il/homebrew-seatwatch/releases/download/v#{version}/Seatwatch-#{version}.zip"
   name "Seatwatch"
