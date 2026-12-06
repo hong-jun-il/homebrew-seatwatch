@@ -69,10 +69,15 @@ jobs:
         run: for f in build.sh release.sh check.sh server/*.sh server/budget-alert/*.sh; do bash -n "$f"; done
       - name: shellcheck
         run: shellcheck -S error build.sh release.sh check.sh server/*.sh server/budget-alert/*.sh
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
       - name: 포맷 검사 (shfmt)
         run: |
-          sudo apt-get install -y shfmt >/dev/null
-          shfmt -i 2 -ci -d build.sh release.sh check.sh server/*.sh server/budget-alert/*.sh
+          # 로컬과 같은 버전으로 고정 (버전마다 줄바꿈 규칙이 조금씩 다르다)
+          go install mvdan.cc/sh/v3/cmd/shfmt@v3.15.0
+          "$(go env GOPATH)/bin/shfmt" -i 2 -ci -d build.sh release.sh check.sh server/*.sh server/budget-alert/*.sh
 
   app:
     name: 맥 앱 빌드

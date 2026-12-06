@@ -32,7 +32,8 @@ if [ -n "$API_PROFILE" ]; then
   # API 키 방식: 그 프로필만 담은 설정 파일과 키를 올린다 (키 경로는 러너 기준으로 바꿈)
   for k in user fingerprint key_file tenancy region; do
     [ -n "$(cfg "$API_PROFILE" "$k")" ] || {
-      echo "~/.oci/config [$API_PROFILE] 에 $k 가 없습니다"; exit 1
+      echo "~/.oci/config [$API_PROFILE] 에 $k 가 없습니다"
+      exit 1
     }
   done
   cat >"$TMP/oci-config" <<EOF
@@ -48,7 +49,8 @@ OCI_CLI_CONFIG_FILE=$REMOTE/oci/config"
 else
   TENANCY="$(cfg seatwatch tenancy)"
   [ -n "$TENANCY" ] || {
-    echo "~/.oci/config 의 [seatwatch] tenancy 를 못 찾았습니다"; exit 1
+    echo "~/.oci/config 의 [seatwatch] tenancy 를 못 찾았습니다"
+    exit 1
   }
   AUTH_LINES="OCI_AUTH=instance_principal
 TENANCY_ID=$TENANCY"
