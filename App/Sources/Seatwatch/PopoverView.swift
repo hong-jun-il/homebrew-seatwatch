@@ -256,6 +256,8 @@ private struct RunningBody: View {
             }
             .opacity(down ? 0.45 : 1)  // 끊긴 동안은 마지막으로 확인한 수치를 흐리게 (시안 7c)
 
+            UpdateBanner(p: p)  // 새 버전 알림 (시안 6a)
+
             if down {
                 VStack(spacing: 6) {
                     Button(action: engine.reconnectNow) {
@@ -409,6 +411,8 @@ private struct SuccessBody: View {
             .background(p.sshBG, in: RoundedRectangle(cornerRadius: 10))
             .padding(.horizontal, 8).padding(.top, 8)
 
+            UpdateBanner(p: p)
+
             HStack(spacing: 8) {
                 Button {
                     if let url = info.consoleURL { NSWorkspace.shared.open(url) }
@@ -416,7 +420,7 @@ private struct SuccessBody: View {
                     Text("콘솔에서 보기").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(FillButtonStyle(bg: p.primaryBG, fg: p.primaryText, hover: p.primaryBG.opacity(0.88)))
-                // 확보한 서버는 목록의 "잡음"으로 넘기고, 다른 빈 자리를 찾으러 메인 화면으로 (시안 3a)
+                // 확보한 서버는 목록의 "확보함"으로 넘기고, 다른 빈 자리를 찾으러 메인 화면으로 (시안 3a)
                 GhostButton(p: p, title: "다시 찾기") { engine.acknowledgeSuccess() }
                 GhostButton(p: p, title: "종료") { quitApp() }
             }

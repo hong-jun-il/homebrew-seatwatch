@@ -488,7 +488,7 @@ func (e *Engine) reportInstance(ctx context.Context, j *Job, id string) (ip, use
 func (e *Engine) onSuccess(ctx context.Context, j *Job, id string) {
 	e.log("🎉 [%s] 인스턴스 생성 성공: %s", j.ID, id)
 	e.emit("launched", j, map[string]any{"id": id})
-	e.notify(fmt.Sprintf("🎉 %s 자리를 잡았어요! (%s, %d번째 시도) 부팅 중…", j.DisplayName, j.Shape, e.attempt))
+	e.notify(fmt.Sprintf("🎉 %s 서버를 확보했어요! (%s, %d번째 시도) 부팅 중…", j.DisplayName, j.Shape, e.attempt))
 	ip, user := e.reportInstance(ctx, j, id)
 	if ip != "" {
 		e.notify(fmt.Sprintf("✅ %s 켜졌어요 · %s\n접속: ssh -i %s %s@%s", j.DisplayName, ip, e.keyHint(), user, ip))
