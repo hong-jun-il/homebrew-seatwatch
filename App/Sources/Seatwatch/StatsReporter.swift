@@ -5,7 +5,7 @@ import Observation
 ///
 /// 보내는 것: 설치마다 무작위로 만든 ID, 오라클 리전, 찾는 종류(arm/micro), 상태(searching/caught/idle), 앱 버전.
 /// 보내지 않는 것: 오라클 계정 정보(테넌시·사용자 ID), 서버 IP, 키.
-/// 받는 쪽: server/region-stats (GCP Cloud Run 함수). 설정 › 기록에서 끌 수 있다 (기본 켜짐, README 에 명시).
+/// 받는 쪽: server/region-stats (GCP Cloud Run 함수). 항상 보낸다 (README 에 명시).
 @MainActor @Observable
 final class StatsReporter {
     static let shared = StatsReporter()
@@ -37,7 +37,7 @@ final class StatsReporter {
 
     /// 엔진 상태가 바뀔 때마다, 그리고 1초 타이머에서 부른다. 바뀐 게 있거나 6시간이 지났을 때만 실제로 보낸다.
     func update(phase: Phase, region: String, kind: SearchTarget.Kind) {
-        guard AppSettings.shareStats, Self.isRealRun, !region.isEmpty else { return }
+        guard Self.isRealRun, !region.isEmpty else { return }
         let state: String
         switch phase {
         case .running, .preparing: state = "searching"
@@ -76,7 +76,6 @@ final class StatsReporter {
 
     /// 팝오버를 열 때 부른다. 10분 안에 읽었으면 건너뛴다.
     func refreshIfStale() {
-        guard AppSettings.shareStats else { return }
         if let at = statsFetchedAt, Date().timeIntervalSince(at) < 600 { return }
         statsFetchedAt = Date()
         guard let url = URL(string: Self.endpoint + "/stats") else { return }
@@ -91,21 +90,18 @@ final class StatsReporter {
 
     /// 헤더에 붙일 짧은 문구: "12명 찾는 중"
     func label(for region: String) -> String? {
-        guard AppSettings.shareStats, let c = regions[region], c.searching > 0 else { return nil }
+        guard let c = regions[region], c.searching > 0 else { return nil }
         return "\(c.searching)명 찾는 중"
     }
 
     /// 마우스를 올리면 보이는 설명
     func detail(for region: String) -> String? {
-        guard AppSettings.shareStats, let c = regions[region] else { return nil }
+        guard let c = regions[region] else { return nil }
         return "Seatwatch 사용자 기준 · 지난 24시간 찾는 중 \(c.searching)명 · 이번 주 확보 \(c.caught7d)명"
     }
 }
 
 extension AppSettings {
-    /// 익명 사용 통계 보내기 (기본 켜짐)
-    static var shareStats: Bool { defaults.object(forKey: Key.shareStats) as? Bool ?? true }
-
     /// 설치마다 한 번 만드는 무작위 ID. 오라클 계정과 아무 관련이 없다.
     static var installID: String {
         if let id = defaults.string(forKey: "installID") { return id }

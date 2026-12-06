@@ -165,7 +165,7 @@ private struct Header: View {
 
     private var disconnected: Bool { engine.isRemote && engine.remoteDownSince != nil && engine.phase != .success }
 
-    /// "싱가포르 2 · AD-1 · GCP 러너 · 12명 찾는 중" (사용자 수는 익명 통계를 켰을 때만)
+    /// "싱가포르 2 · AD-1 · GCP 러너 · 12명 찾는 중" (사용자 수는 익명 통계 집계가 있을 때만)
     private var subtitle: String {
         if beforeAccount { return "계정 연결 전" }
         var parts = [Fmt.location(engine.config)]
