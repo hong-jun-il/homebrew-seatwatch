@@ -81,6 +81,8 @@ type Job struct {
 	OSName      string  `json:"os_name"`
 	OSVersion   string  `json:"os_version"`
 	ImageID     string  `json:"image_id"`
+	// Token 은 앱이 찾기마다 만든 고유 표식. 서버에 태그로 붙이고, 이미 잡았는지를 이 태그로 판단한다.
+	Token string `json:"token"`
 
 	done      bool
 	coolUntil time.Time
@@ -147,6 +149,7 @@ func loadConfig() Config {
 			OSName:      env("OS_NAME", "Canonical Ubuntu"),
 			OSVersion:   env("OS_VERSION", "24.04"),
 			ImageID:     os.Getenv("IMAGE_ID"),
+			Token:       os.Getenv("SEARCH_TOKEN"),
 		},
 	}
 }
@@ -763,7 +766,11 @@ func main() {
 
 	for _, j := range e.jobs {
 		if existing := e.findExisting(ctx, j); existing != "" {
-			e.log("[%s] 이미 '%s' 인스턴스가 있습니다: %s", j.ID, j.DisplayName, existing)
+			if j.Token != "" {
+				e.log("[%s] 이번 찾기로 이미 만든 인스턴스가 있습니다: %s", j.ID, existing)
+			} else {
+				e.log("[%s] 이미 '%s' 인스턴스가 있습니다: %s", j.ID, j.DisplayName, existing)
+			}
 			if check {
 				j.done = true
 			} else {
