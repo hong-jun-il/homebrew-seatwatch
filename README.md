@@ -22,12 +22,9 @@
 ## 설치
 
 ```bash
-brew tap hong-jun-il/seatwatch
-brew trust --cask hong-jun-il/seatwatch/seatwatch
 brew install --cask hong-jun-il/seatwatch/seatwatch
 ```
 
-- Homebrew 7부터 공식이 아닌 tap 은 `brew trust` 로 믿을 항목을 지정해야 설치됩니다. 위 명령은 이 cask 하나만 믿도록 합니다.
 - macOS 14(Sonoma) 이상
 - 서명·공증되지 않은 앱이라 처음 열 때 막히면 시스템 설정 › 개인정보 보호 및 보안에서 "그래도 열기"
 - 설치 후 메뉴 막대 구름 아이콘 › "오라클 계정 연결"
