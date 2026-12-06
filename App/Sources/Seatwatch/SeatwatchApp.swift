@@ -43,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)  // Dock 아이콘 없이 메뉴 막대에만
+        LoginItem.enableOnFirstLaunch()  // 기본으로 로그인 시 자동 실행
         // `kill` / 로그아웃으로 종료될 때도 엔진을 같이 끈다 (안 그러면 엔진이 고아로 남는다)
         signal(SIGTERM, SIG_IGN)
         let src = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)

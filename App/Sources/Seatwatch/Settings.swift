@@ -13,7 +13,7 @@ enum AppSettings {
         static let name = "instanceName"
         static let autoStart = "autoStart"
         static let remoteHost = "remoteHost"
-        static let remoteKey = "remoteKey"
+        static let remoteKeyFile = "remoteKey"  // 저장 이름은 그대로 (예전 설정과 호환)
         static let discordWebhook = "discordWebhook"
         static let recordAttempts = "recordAttempts"
         static let shareStats = "shareStats"
@@ -57,7 +57,7 @@ enum AppSettings {
         (defaults.string(forKey: Key.remoteHost) ?? "").trimmingCharacters(in: .whitespaces)
     }
     static var remoteKey: String {
-        let k = defaults.string(forKey: Key.remoteKey) ?? ""
+        let k = defaults.string(forKey: Key.remoteKeyFile) ?? ""
         return k.isEmpty ? NSHomeDirectory() + "/.ssh/oci_ed25519" : (k as NSString).expandingTildeInPath
     }
 
