@@ -117,8 +117,9 @@ private struct Header: View {
         HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
                 Text("Seatwatch").font(.system(size: 13, weight: .bold)).kerning(-0.13)
-                Text(Fmt.location(engine.config) + (engine.isRemote ? " · \(Runners.active?.name ?? "원격 러너")" : ""))
+                Text(subtitle)
                     .font(.system(size: 11)).foregroundStyle(p.secondary)
+                    .help(StatsReporter.shared.detail(for: engine.config.region) ?? "")
             }
             Spacer(minLength: 0)
             HStack(spacing: 6) {
@@ -137,6 +138,14 @@ private struct Header: View {
     }
 
     private var disconnected: Bool { engine.isRemote && engine.remoteDownSince != nil && engine.phase != .success }
+
+    /// "싱가포르 2 · AD-1 · GCP 러너 · 12명 찾는 중" (사용자 수는 익명 통계를 켰을 때만)
+    private var subtitle: String {
+        var parts = [Fmt.location(engine.config)]
+        if engine.isRemote { parts.append(Runners.active?.name ?? "원격 러너") }
+        if let count = StatsReporter.shared.label(for: engine.config.region) { parts.append(count) }
+        return parts.joined(separator: " · ")
+    }
 
     private var statusLabel: String {
         if disconnected { return "연결 끊김" }

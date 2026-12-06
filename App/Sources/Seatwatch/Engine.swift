@@ -54,7 +54,15 @@ final class EngineController {
     static let shared = EngineController()
 
     var phase: Phase = .idle {
-        didSet { settleToggle() }
+        didSet {
+            settleToggle()
+            reportStats()
+        }
+    }
+
+    /// 익명 사용 통계에 지금 상태를 알린다 (바뀐 게 있거나 6시간이 지났을 때만 실제로 보낸다)
+    func reportStats() {
+        StatsReporter.shared.update(phase: phase, region: config.region, kind: target.kind)
     }
 
     /// 일시정지·다시 시작을 누른 뒤 실제로 바뀔 때까지 (버튼에 로딩 표시)
@@ -125,6 +133,7 @@ final class EngineController {
                 MainActor.assumeIsolated {
                     EngineController.shared.now = Date()
                     EngineController.shared.refreshIcon()
+                    EngineController.shared.reportStats()  // 6시간마다 "아직 찾는 중" 신호 (바뀐 게 없으면 아무것도 안 함)
                 }
             }
         }

@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 step() { printf '\n== %s\n' "$1"; }
-SH=(build.sh release.sh check.sh server/*.sh server/budget-alert/*.sh)
+SH=(build.sh release.sh check.sh server/*.sh server/*/*.sh)
 
 step "Go 엔진: 포맷·vet·린트·테스트"
 (
@@ -20,13 +20,16 @@ step "Go 엔진: 포맷·vet·린트·테스트"
   go test ./...
 )
 
-step "예산 알림 함수: vet·린트·빌드"
-(
-  cd server/budget-alert
-  go vet ./...
-  golangci-lint run ./...
-  go build ./...
-)
+for d in server/budget-alert server/region-stats; do
+  step "GCP 함수 $d: vet·린트·빌드·테스트"
+  (
+    cd "$d"
+    go vet ./...
+    golangci-lint run ./...
+    go build ./...
+    go test ./...
+  )
+done
 
 step "셸: 문법·shellcheck·shfmt"
 for f in "${SH[@]}"; do bash -n "$f"; done

@@ -17,6 +17,7 @@
 - 원격 러너: 엔진은 다른 서버(GCP e2-micro 등)에서 돌리고, 앱은 SSH로 상태만 확인
 - 서버 확보 시 디스코드 훅 알림
 - 브라우저 로그인으로 API 키·네트워크 설정
+- 리전별로 지금 몇 명이 찾고 있는지 표시 (익명 사용 통계)
 
 ## 설치
 
@@ -28,12 +29,21 @@ brew install --cask hong-jun-il/seatwatch/seatwatch
 - 서명·공증되지 않은 앱이라 처음 열 때 막히면 시스템 설정 › 개인정보 보호 및 보안에서 "그래도 열기"
 - 설치 후 메뉴 막대 구름 아이콘 › "오라클 계정 연결"
 
+## 익명 사용 통계
+
+리전별로 몇 명이 찾고 있는지 보여 주기 위해 앱이 아래 정보를 보냅니다. 기본으로 켜져 있고, 설정 › 기록에서 끌 수 있습니다.
+
+- 보내는 것: 설치마다 무작위로 만든 ID, 오라클 리전, 찾는 종류(ARM/Micro), 상태(찾는 중/확보/대기), 앱 버전
+- 보내지 않는 것: 오라클 계정 정보, 서버 IP, 키
+- 보관: 7일 동안 신호가 없으면 삭제, 요청 IP는 저장하지 않음
+- 받는 곳: [server/region-stats](server/region-stats) (GCP Cloud Run 함수)
+
 ## 구조
 
 ```
 App/      SwiftUI 트레이 앱 (macOS 14+)
 engine/   Go 엔진 (OCI Go SDK). 요청·간격 조절·시도 기록·알림, --servers / --metrics / --stats / --mock
-server/   원격 러너 배포(systemd, logrotate), GCP 예산 알림 → 디스코드
+server/   원격 러너 배포(systemd, logrotate), GCP 예산 알림 → 디스코드, 리전별 사용 집계
 docs/     요청 한도 측정 기록
 ```
 
