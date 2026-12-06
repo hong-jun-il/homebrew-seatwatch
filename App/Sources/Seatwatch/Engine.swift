@@ -189,6 +189,8 @@ final class EngineController {
             return
         }
         guard process == nil, phase != .success else { return }
+        // 계정을 연결하기 전엔 찾기를 시작하지 않는다 (시안 5a). 설정 파일이 없으면 엔진이 헛돌기만 한다.
+        guard OracleSetup.isConfigured else { return }
         stopping = false
         lastError = nil
         stderrTail = []
@@ -673,6 +675,12 @@ final class EngineController {
             accumulated = 3
             firstStart = base.addingTimeInterval(-3)
             phase = .preparing
+        case "idle":
+            logs = []
+            attempts = 0
+            accumulated = 0
+            firstStart = nil
+            phase = .idle
         default:
             phase = .running
             nextAt = base.addingTimeInterval(23)

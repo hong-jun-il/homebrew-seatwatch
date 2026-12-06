@@ -209,28 +209,35 @@ final class Fleet {
 
     func refresh() {
         guard !loading, !previewing else { return }
+        Task { await load() }
+    }
+
+    /// 서버 목록·플랜을 읽는다. 성공하면 true (계정 연결 확인 화면 5c 도 이걸 쓴다).
+    @discardableResult
+    func load() async -> Bool {
+        guard !loading, !previewing else { return error == nil && loaded }
         loading = true
         lastLoad = Date()
-        Task {
-            defer { loading = false }
-            do {
-                let data = try await Self.runEngine(["--servers"])
-                struct Out: Decodable {
-                    let region: String
-                    let plan: String?
-                    let servers: [CloudServer]
-                }
-                let out = try JSONDecoder().decode(Out.self, from: data)
-                servers = out.servers
-                region = out.region
-                // 제한 사용자 키로는 플랜을 못 읽으니, 연결할 때 기억해 둔 값으로
-                plan = out.plan ?? AppSettings.accountPlan
-                error = nil
-                loaded = true
-                for s in servers where s.running { await loadMetrics(s.id) }
-            } catch {
-                self.error = (error as? EngineQueryError)?.message ?? error.localizedDescription
+        defer { loading = false }
+        do {
+            let data = try await Self.runEngine(["--servers"])
+            struct Out: Decodable {
+                let region: String
+                let plan: String?
+                let servers: [CloudServer]
             }
+            let out = try JSONDecoder().decode(Out.self, from: data)
+            servers = out.servers
+            region = out.region
+            // 제한 사용자 키로는 플랜을 못 읽으니, 연결할 때 기억해 둔 값으로
+            plan = out.plan ?? AppSettings.accountPlan
+            error = nil
+            loaded = true
+            Task { for s in servers where s.running { await loadMetrics(s.id) } }
+            return true
+        } catch {
+            self.error = (error as? EngineQueryError)?.message ?? error.localizedDescription
+            return false
         }
     }
 
@@ -421,6 +428,16 @@ extension AppSettings {
     static var accountPlan: String {
         get { defaults.string(forKey: "accountPlan") ?? "" }
         set { defaults.set(newValue, forKey: "accountPlan") }
+    }
+    /// 계정 연결 확인(시안 5c)을 통과했는지. 예전 설치본은 값이 없으니 연결된 것으로 본다.
+    static var accountVerified: Bool {
+        get { defaults.object(forKey: "accountVerified") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "accountVerified") }
+    }
+    /// 연결 직후 메인 화면에 "계정을 연결했어요" 안내(시안 5d)를 띄울지. 찾기를 시작하면 내린다.
+    static var showConnectedBanner: Bool {
+        get { defaults.bool(forKey: "showConnectedBanner") }
+        set { defaults.set(newValue, forKey: "showConnectedBanner") }
     }
     /// ARM 기본 이름. 예전 설정 화면의 "인스턴스 이름"을 기본값으로 쓴다 (설정 화면에서는 빠짐, 시안 4d)
     static var serverName: String {
