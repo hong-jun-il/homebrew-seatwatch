@@ -8,7 +8,10 @@ struct SeatwatchApp: App {
 
     init() {
         AppSettings.register()
-        MainActor.assumeIsolated { Runners.migrate() }  // 예전에 defaults 로만 켠 원격 러너를 목록에 올림
+        MainActor.assumeIsolated {
+            Runners.migrate()  // 예전에 defaults 로만 켠 원격 러너를 목록에 올림
+            CleanupKit.refresh(Runners.list)  // brew uninstall --zap 때 쓸 정리 도구를 앱 바깥에 둔다
+        }
     }
 
     var body: some Scene {
