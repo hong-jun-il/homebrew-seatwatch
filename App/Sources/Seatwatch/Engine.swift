@@ -181,6 +181,19 @@ final class EngineController {
     /// 다시 연결하면 이벤트 파일을 처음부터 다시 읽으므로, 첫 줄이 들어올 때 수치를 비운다.
     /// (연결이 끊긴 동안에는 마지막 수치를 흐리게 그대로 보여 준다)
     private var resetOnFirstLine = false
+    /// 원격 기록에서 마지막으로 본 찾기 표식. 바뀌면 새 찾기라 수치를 새로 센다.
+    private var lastConfigToken: String?
+    /// 원격 찾기를 보낸 뒤 러너가 답이 없으면 "준비 중"에 묶이지 않게
+    private var preparingTimeout: DispatchWorkItem?
+
+    /// 확보한 서버를 "다시 찾기"로 넘긴 뒤: 같은 대상을 다시 켜면 이미 잡은 서버만 확인하고 끝나므로
+    /// 빈 자리에서 새로 "찾기"를 누를 때까지 시작하지 않는다.
+    static var searchFinished: Bool {
+        get { AppSettings.defaults.bool(forKey: "searchFinished") }
+        set { AppSettings.defaults.set(newValue, forKey: "searchFinished") }
+    }
+    /// 시작(다시 시작) 버튼을 누를 수 있는지
+    var canResume: Bool { isLive || !Self.searchFinished }
 
     func start() {
         isRemote = !AppSettings.remoteHost.isEmpty
@@ -188,7 +201,7 @@ final class EngineController {
             connectRemote()
             return
         }
-        guard process == nil, phase != .success else { return }
+        guard process == nil, phase != .success, !Self.searchFinished else { return }
         // 계정을 연결하기 전엔 찾기를 시작하지 않는다 (시안 5a). 설정 파일이 없으면 엔진이 헛돌기만 한다.
         guard OracleSetup.isConfigured else { return }
         stopping = false
@@ -231,7 +244,8 @@ final class EngineController {
         stderrTail = []
         lineBuffer = Data()
         resetOnFirstLine = true
-        if remoteDownSince == nil && attempts == 0 { phase = .preparing }
+        lastConfigToken = nil
+        if remoteDownSince == nil && attempts == 0 && !Self.searchFinished { phase = .preparing }
 
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
@@ -266,7 +280,8 @@ final class EngineController {
         if sameRunner && (process != nil || pendingRestart != nil) { return }
         let resumeAt = max(Date(), nextAt ?? Date())
 
-        if isRemote && !sameRunner { remoteRun("sudo systemctl stop seatwatch") }  // 이전 원격 러너 멈춤
+        // 이전 원격 러너 멈춤. disable 까지 해야 러너 서버가 재부팅돼도 다시 켜지지 않는다
+        if isRemote && !sameRunner { remoteRun("sudo systemctl disable --now seatwatch") }
         pendingRestart?.cancel()
         reconnect?.cancel()
         stopping = true
@@ -275,7 +290,7 @@ final class EngineController {
         remoteDownSince = nil
 
         Runners.setActive(runner)
-        if phase != .success {
+        if phase != .success && !Self.searchFinished {
             phase = .running
             nextAt = resumeAt  // 기다리는 동안 "다음 시도" 카운트다운이 보이게
         }
@@ -283,8 +298,9 @@ final class EngineController {
             MainActor.assumeIsolated {
                 let e = EngineController.shared
                 e.pendingRestart = nil
-                if !AppSettings.remoteHost.isEmpty {
-                    e.remoteRun("sudo systemctl start seatwatch")  // 멈춰 있던 원격 엔진을 켠다
+                if !AppSettings.remoteHost.isEmpty && !Self.searchFinished {
+                    // 지금 찾는 대상·설정을 새 러너에 맞춘 뒤 켠다 (러너에는 설치할 때의 대상이 남아 있을 수 있어서)
+                    e.remoteRun(Self.remoteEnvEdit(e.runnerEnvironment, then: "sudo systemctl enable --now seatwatch"))
                 }
                 e.start()
             }
@@ -295,6 +311,30 @@ final class EngineController {
     }
 
     /// 러너에서 명령 하나 실행 (서비스 시작/중지)
+    /// 원격 러너의 ~/seatwatch/seatwatch.env 에서 주어진 줄만 바꾸고(없으면 붙이고) then 을 실행하는 셸 명령.
+    /// 값은 작은따옴표로 감싸 셸이 해석하지 않게 하고, sed 대신 grep -v 로 지워 주소의 & | \ 같은 문자도 그대로 들어간다.
+    /// 러너 설정 파일에 맞춰 둘 값: 찾는 대상 + 공통 설정 중 러너에 의미 있는 것
+    var runnerEnvironment: [String: String] {
+        var env = Self.runnerSettings
+        env.merge(target.environment) { _, new in new }
+        return env
+    }
+    static var runnerSettings: [String: String] {
+        let env = AppSettings.engineEnvironment
+        return ["DISCORD_WEBHOOK_URL", "INTERVAL", "SEATWATCH_RECORD"].reduce(into: [String: String]()) {
+            $0[$1] = env[$1] ?? ""
+        }
+    }
+
+    nonisolated static func remoteEnvEdit(_ sets: [String: String], then: String) -> String {
+        func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        let keys = sets.keys.sorted()
+        let drop = keys.map { "-e \(q("^" + $0 + "="))" }.joined(separator: " ")
+        let lines = keys.map { q("\($0)=\(sets[$0] ?? "")") }.joined(separator: " ")
+        return "umask 077 && f=~/seatwatch/seatwatch.env && { grep -v \(drop) \"$f\"; printf '%s\\n' \(lines); } > \"$f.new\""
+            + " && mv \"$f.new\" \"$f\" && \(then)"
+    }
+
     private func remoteRun(_ command: String) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
@@ -316,7 +356,13 @@ final class EngineController {
                 h.readabilityHandler = nil
                 return
             }
-            DispatchQueue.main.async { MainActor.assumeIsolated { EngineController.shared.consume(data) } }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    // 이미 갈아 끼운 예전 프로세스의 출력은 버린다
+                    let e = EngineController.shared
+                    if e.process === p { e.consume(data) }
+                }
+            }
         }
         err.fileHandleForReading.readabilityHandler = { h in
             let data = h.availableData
@@ -331,14 +377,15 @@ final class EngineController {
             let status = proc.terminationStatus
             // stdout 에 남은 이벤트가 먼저 처리되도록 한 박자 늦춘다
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                MainActor.assumeIsolated { EngineController.shared.didTerminate(status: status) }
+                MainActor.assumeIsolated { EngineController.shared.didTerminate(proc, status: status) }
             }
         }
 
+        process = p  // 출력이 오기 전에 "지금 프로세스"로 정해 둔다
         do {
             try p.run()
-            process = p
         } catch {
+            process = nil
             fail("엔진을 실행하지 못했어요: \(error.localizedDescription)")
         }
     }
@@ -347,7 +394,7 @@ final class EngineController {
         guard isLive else { return }
         if isRemote {
             // 서비스가 멈추면 엔진이 "stopped" 이벤트를 남기고, 그게 tail 로 들어와 화면이 바뀐다
-            remoteRun("sudo systemctl stop seatwatch")
+            remoteRun("sudo systemctl disable --now seatwatch")  // 재부팅돼도 다시 켜지지 않게
             return
         }
         pendingRestart?.cancel()
@@ -393,7 +440,12 @@ final class EngineController {
     /// (바로 띄우면 엔진이 시작하자마자 요청해서 직전 요청과 붙어 429 가 나기 쉽다)
     func applySettings() {
         config.interval = AppSettings.interval
-        guard !isRemote, isLive, process != nil || pendingRestart != nil else { return }
+        if isRemote {
+            // 원격 러너의 설정 파일에도 웹후크·간격·기록 여부를 반영한다. 돌고 있을 때만 다시 시작(try-restart).
+            remoteRun(Self.remoteEnvEdit(Self.runnerSettings, then: "sudo systemctl try-restart seatwatch"))
+            return
+        }
+        guard isLive, process != nil || pendingRestart != nil else { return }
         let resumeAt = max(nextAt ?? Date(), Date().addingTimeInterval(1))
         stopping = true
         process?.terminate()
@@ -420,10 +472,11 @@ final class EngineController {
             settleToggle()  // 로컬은 바로 멈춘다
             return
         }
+        guard canResume else { return }
         beginToggleWait(.resuming)
         if isRemote {
             if process == nil { connectRemote() }
-            remoteRun("sudo systemctl start seatwatch")
+            remoteRun("sudo systemctl enable --now seatwatch")
             return
         }
         start()
@@ -436,17 +489,25 @@ final class EngineController {
         let t = t.withNewToken()  // 이번 찾기의 고유 표식 (엔진이 서버 태그로 붙여 중복을 막는다)
         target = t
         t.save()
+        Self.searchFinished = false
         resetRun()
         if isRemote {
             phase = .preparing
-            let sets = t.environment.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
-            // 줄이 있으면 바꾸고 없으면 붙인다. 엔진은 시작할 때 직전 시도 시각을 보고 간격을 지켜 준다.
-            let edit = sets.map { kv in
-                let k = kv.split(separator: "=")[0]
-                return "(grep -q '^\(k)=' $f && sed -i 's|^\(k)=.*|\(kv)|' $f || echo '\(kv)' >> $f)"
-            }.joined(separator: " && ")
-            remoteRun("f=~/seatwatch/seatwatch.env && \(edit) && sudo systemctl restart seatwatch")
+            // 엔진은 시작할 때 직전 시도 시각을 보고 간격을 지켜 준다
+            remoteRun(
+                Self.remoteEnvEdit(
+                    runnerEnvironment, then: "sudo systemctl enable seatwatch && sudo systemctl restart seatwatch"))
             if process == nil { connectRemote() }
+            // 1분 안에 러너가 새 찾기를 시작했다는 기록이 없으면 멈춤으로 보여 준다 (준비 중에 묶이지 않게)
+            preparingTimeout?.cancel()
+            let work = DispatchWorkItem {
+                MainActor.assumeIsolated {
+                    let e = EngineController.shared
+                    if e.phase == .preparing { e.fail("러너가 찾기를 시작하지 않았어요. 러너 연결을 확인해 주세요") }
+                }
+            }
+            preparingTimeout = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: work)
         } else {
             phase = .idle
             start()
@@ -457,6 +518,7 @@ final class EngineController {
     /// 성공 화면(3a)의 "다시 찾기": 확보한 서버는 목록의 "확보함"으로 넘기고 메인 화면으로 돌아간다.
     func acknowledgeSuccess() {
         if let id = instance?.id { ackedSuccessID = id }
+        Self.searchFinished = true
         resetRun()
         phase = .idle
         refreshIcon()
@@ -526,8 +588,12 @@ final class EngineController {
             config.name = e["name"] as? String ?? ""
             config.interval = e["interval"] as? Int ?? config.interval
             if isRemote {
-                // 확보(또는 "다시 찾기") 뒤에 온 config 는 새 찾기의 시작: 수치를 새로 센다
-                if phase == .success || phase == .idle { resetRun() }
+                // 확보(또는 "다시 찾기") 뒤나 표식이 바뀐 config 는 새 찾기의 시작: 수치를 새로 센다
+                let token = e["token"] as? String ?? ""
+                let newSearch = lastConfigToken != nil && lastConfigToken != token
+                lastConfigToken = token
+                if phase == .success || phase == .idle || newSearch { resetRun() }
+                preparingTimeout?.cancel()
                 // 원격은 이벤트 시각으로 시계를 맞춘다 (다시 연결해서 처음부터 읽어도 같은 결과)
                 if firstStart == nil { firstStart = ts }
                 if runStart == nil { runStart = ts }
@@ -592,7 +658,9 @@ final class EngineController {
         if stderrTail.count > 20 { stderrTail.removeFirst(stderrTail.count - 20) }
     }
 
-    private func didTerminate(status: Int32) {
+    private func didTerminate(_ proc: Process, status: Int32) {
+        // 이미 다른 프로세스로 갈아 끼웠으면(러너 전환·다시 연결) 예전 프로세스의 종료는 무시한다
+        guard proc === process else { return }
         process = nil
         if isRemote {
             if stopping { return }
@@ -606,6 +674,8 @@ final class EngineController {
             return
         }
         if phase == .success || stopping { return }
+        // 이미 "다시 찾기"로 넘긴 서버만 확인하고 정상 종료: 멈춤이 아니다
+        if status == 0 && phase == .idle { return }
         stopClock()
         nextAt = nil
         let fallback = stderrTail.last.map { $0.replacingOccurrences(of: #"^\S+ \S+ "#, with: "", options: .regularExpression) }

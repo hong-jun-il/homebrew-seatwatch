@@ -143,13 +143,25 @@ struct RunnerPanel: View {
             Text(
                 r.host == AppSettings.remoteHost
                     ? "지금 요청을 보내는 러너예요. 지우면 이 맥에서 이어서 찾아요. 서버의 엔진은 멈추지만 서버 자체는 지워지지 않아요."
-                    : "목록에서만 지워요. 서버와 서버의 엔진은 그대로 남아요.")
+                    : "목록에서 지우고 서버의 엔진도 꺼 둬요. 서버 자체는 지워지지 않아요.")
         }
     }
 
     private func delete(_ r: RemoteRunner) {
         let wasActive = r.host == AppSettings.remoteHost
-        if wasActive { engine.switchRunner(to: nil) }  // 이전 러너 서비스를 멈추고 이 맥으로
+        if wasActive {
+            engine.switchRunner(to: nil)  // 이전 러너 서비스를 멈추고 이 맥으로
+        } else {
+            // 목록에서 빠진 러너는 앱이 더 이상 멈출 수 없으니, 혹시 켜져 있거나 재부팅 때 켜지지 않게 꺼 둔다 (연결이 안 되면 그냥 넘어감)
+            Task {
+                _ = await RunnerInstaller.exec(
+                    "/usr/bin/ssh",
+                    [
+                        "-i", (r.key as NSString).expandingTildeInPath, "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
+                        r.host, "sudo systemctl disable --now seatwatch",
+                    ])
+            }
+        }
         Runners.remove(r)
         runners = Runners.list
         if selected == r.host { selected = "" }

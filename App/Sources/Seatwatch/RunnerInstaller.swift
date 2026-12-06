@@ -177,8 +177,8 @@ final class RunnerInstaller {
             }
             ROT
             sudo systemctl daemon-reload
-            sudo systemctl enable seatwatch >/dev/null 2>&1
-            [ "$WAS" = 1 ] && sudo systemctl start seatwatch && echo RESTARTED || true
+            # 켜 둘지는 러너를 고를 때 정한다. 설치만 한 러너가 재부팅 때 혼자 켜지지 않게 enable 하지 않는다
+            if [ "$WAS" = 1 ]; then sudo systemctl enable --now seatwatch >/dev/null 2>&1 && echo RESTARTED; else sudo systemctl disable seatwatch >/dev/null 2>&1 || true; fi
             echo INSTALL_OK
             """
         let svc = await Self.exec("/usr/bin/ssh", ssh + [host, "bash -s"], stdin: script)

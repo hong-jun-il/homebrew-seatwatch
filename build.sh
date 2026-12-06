@@ -10,7 +10,7 @@ swift build -c release --package-path App
 APP=build/Seatwatch.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "App/.build/release/Seatwatch" "$APP/Contents/MacOS/Seatwatch"
+cp "App/.build/release/seatwatch-dev" "$APP/Contents/MacOS/Seatwatch"
 
 # Go 엔진: Apple Silicon + Intel 공용(universal) 바이너리. 앱은 이걸 먼저 쓴다.
 GO_OUT=build/darwin
@@ -36,6 +36,9 @@ cp "$GO_OUT/seatwatch-setup" "$APP/Contents/Resources/seatwatch-setup"
 
 # 버전: release.sh 가 VERSION 을 넘긴다. 빌드 번호는 커밋 수.
 VERSION="${VERSION:-0.1.0}"
+# 앱 식별자: 릴리스만 seatwatch. 직접 빌드한 앱은 seatwatch.dev 라서 설치된 앱과 설정·로그인 항목이 섞이지 않고,
+# brew 업그레이드가 끄지 않으며, 업데이트 알림·익명 통계도 보내지 않는다.
+BUNDLE_ID="${BUNDLE_ID:-seatwatch.dev}"
 BUILD_NUMBER="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 cat >"$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -43,7 +46,7 @@ cat >"$APP/Contents/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
   <key>CFBundleExecutable</key><string>Seatwatch</string>
-  <key>CFBundleIdentifier</key><string>seatwatch</string>
+  <key>CFBundleIdentifier</key><string>${BUNDLE_ID}</string>
   <key>CFBundleName</key><string>Seatwatch</string>
   <key>CFBundleDisplayName</key><string>Seatwatch</string>
   <key>CFBundlePackageType</key><string>APPL</string>
