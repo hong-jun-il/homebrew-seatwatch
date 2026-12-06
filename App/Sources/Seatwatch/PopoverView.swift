@@ -229,6 +229,8 @@ private struct RunningBody: View {
             }
             .opacity(down ? 0.45 : 1)  // 끊긴 동안은 마지막으로 확인한 수치를 흐리게 (시안 7c)
 
+            UpdateBanner(p: p)  // 새 버전 알림 (시안 6a)
+
             if down {
                 VStack(spacing: 6) {
                     Button(action: engine.reconnectNow) {
@@ -381,6 +383,8 @@ private struct SuccessBody: View {
             .padding(.leading, 12).padding([.trailing, .vertical], 6)
             .background(p.sshBG, in: RoundedRectangle(cornerRadius: 10))
             .padding(.horizontal, 8).padding(.top, 8)
+
+            UpdateBanner(p: p)
 
             HStack(spacing: 8) {
                 Button {

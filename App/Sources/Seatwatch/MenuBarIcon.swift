@@ -34,12 +34,19 @@ enum MenuBarIcon {
         Int((min(max(progress, 0), 1) * Double(steps)).rounded(.down))
     }
 
-    private static var cache: [Kind: NSImage] = [:]
+    private struct CacheKey: Hashable {
+        let kind: Kind
+        let badge: Bool
+    }
+    private static var cache: [CacheKey: NSImage] = [:]
 
-    static func image(_ kind: Kind) -> NSImage {
-        if let img = cache[kind] { return img }
+    /// badge: 새 버전이 있을 때 오른쪽 위에 붙는 점 (시안 6a). 템플릿 이미지라 메뉴 막대 글자색과 같은 색이다.
+    static func image(_ kind: Kind, badge: Bool = false) -> NSImage {
+        let key = CacheKey(kind: kind, badge: badge)
+        if let img = cache[key] { return img }
         let img = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
             draw(kind)
+            if badge { drawBadge() }
             return true
         }
         img.isTemplate = true
@@ -50,8 +57,21 @@ enum MenuBarIcon {
             case .secured: "Seatwatch: 서버 확보함"
             case .disconnected: "Seatwatch: 러너 연결 끊김"
             }
-        cache[kind] = img
+        if badge, let d = img.accessibilityDescription { img.accessibilityDescription = d + " · 새 버전 있음" }
+        cache[key] = img
         return img
+    }
+
+    /// 점 둘레를 투명하게 비워 구름 선과 겹쳐도 점이 또렷하게 보이게 한다
+    private static func drawBadge() {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let c = CGPoint(x: 15.2, y: 3.6)
+        ctx.saveGState()
+        ctx.setBlendMode(.clear)
+        ctx.fillEllipse(in: CGRect(x: c.x - 3.6, y: c.y - 3.6, width: 7.2, height: 7.2))
+        ctx.restoreGState()
+        ctx.setFillColor(NSColor.black.cgColor)
+        ctx.fillEllipse(in: CGRect(x: c.x - 2.5, y: c.y - 2.5, width: 5, height: 5))
     }
 
     private static func draw(_ kind: Kind) {

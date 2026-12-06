@@ -76,6 +76,14 @@ enum Snapshot {
         engine.previewTarget(SearchTarget(kind: .micro, name: "amd-micro-1"))
         writeHosted(PopoverView().environment(engine), dark: false, to: "\(dir)/servers-light.png")
         writeHosted(PopoverView().environment(engine), dark: true, to: "\(dir)/servers-dark.png")
+        // 새 버전 알림 (시안 6a) · 지난 업데이트 실패
+        let updater = Updater.shared
+        updater.preview(latest: "9.9.9")
+        writeHosted(PopoverView().environment(engine), dark: false, to: "\(dir)/update-light.png")
+        writeHosted(PopoverView().environment(engine), dark: true, to: "\(dir)/update-dark.png")
+        updater.preview(latest: nil, failed: true)
+        writeHosted(PopoverView().environment(engine), dark: false, to: "\(dir)/update-failed-light.png")
+        updater.preview(latest: nil)
         // 서버 지키기 (시안 8a): 안전(메모리) / 회수 위험(Always Free) / 종량제
         for (name, payg, risk) in [("monitor-safe", false, false), ("monitor-risk", false, true), ("monitor-payg", true, true)] {
             fleet.loadPreview(payg: payg, risk: risk)
@@ -107,9 +115,10 @@ enum Snapshot {
     /// 메뉴 막대 구름 아이콘: 찾는 중 0·3·6·9·12단계, 일시정지(6단계), 확보됨을
     /// 실제 크기(18pt)와 8배 확대로, 라이트(검은 잉크)·다크(흰 잉크) 메뉴 막대 위에 그린다.
     private static func writeMenuBarIcons(to path: String) {
-        let kinds: [MenuBarIcon.Kind] = [
-            .searching(step: 0), .searching(step: 3), .searching(step: 6),
-            .searching(step: 9), .searching(step: 12), .paused(step: 6), .secured, .disconnected,
+        let kinds: [(MenuBarIcon.Kind, Bool)] = [
+            (.searching(step: 0), false), (.searching(step: 3), false), (.searching(step: 6), false),
+            (.searching(step: 9), false), (.searching(step: 12), false), (.paused(step: 6), false), (.secured, false),
+            (.disconnected, false), (.searching(step: 6), true),
         ]
         let big: CGFloat = 8
         let cell: CGFloat = 18 * big + 24
@@ -131,10 +140,11 @@ enum Snapshot {
             (dark ? NSColor(white: 0.16, alpha: 1) : NSColor(white: 0.93, alpha: 1)).setFill()
             NSRect(x: 0, y: y0, width: w, height: cell + small + 16).fill()
             let ink = dark ? NSColor.white : NSColor.black
-            for (i, kind) in kinds.enumerated() {
+            for (i, (kind, badge)) in kinds.enumerated() {
                 let x = CGFloat(i) * cell + 12
-                tinted(MenuBarIcon.image(kind), ink).draw(in: NSRect(x: x, y: y0 + small + 16, width: 18 * big, height: 18 * big))
-                tinted(MenuBarIcon.image(kind), ink).draw(in: NSRect(x: x + (18 * big - small) / 2, y: y0 + 6, width: small, height: small))
+                let icon = MenuBarIcon.image(kind, badge: badge)
+                tinted(icon, ink).draw(in: NSRect(x: x, y: y0 + small + 16, width: 18 * big, height: 18 * big))
+                tinted(icon, ink).draw(in: NSRect(x: x + (18 * big - small) / 2, y: y0 + 6, width: small, height: small))
             }
         }
         NSGraphicsContext.restoreGraphicsState()

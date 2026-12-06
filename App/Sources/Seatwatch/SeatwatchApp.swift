@@ -16,7 +16,10 @@ struct SeatwatchApp: App {
             PopoverView().environment(engine)
                 // 메뉴 막대 전용 앱은 팝오버를 열어도 "활성 앱"이 아니라서, macOS 가 커서 변경(손가락 커서)을 무시한다.
                 // 팝오버가 열릴 때 앱을 활성화해 버튼 위 손가락 커서가 실제로 보이게 한다.
-                .onAppear { NSApp.activate() }
+                .onAppear {
+                    NSApp.activate()
+                    Updater.shared.checkIfStale()
+                }
         } label: {
             MenuBarLabel(engine: engine)
         }
@@ -31,7 +34,8 @@ struct MenuBarLabel: View {
     let engine: EngineController
 
     var body: some View {
-        let img = MenuBarIcon.image(engine.menuIcon)
+        // 새 버전이 있으면 구름 오른쪽 위에 작은 점 (시안 6a)
+        let img = MenuBarIcon.image(engine.menuIcon, badge: Updater.shared.available)
         Image(nsImage: img)
             .accessibilityLabel(img.accessibilityDescription ?? "Seatwatch")
     }
@@ -78,7 +82,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Snapshot.run(to: dir)
                 exit(0)
             }
-            if AppSettings.autoStart { EngineController.shared.start() }
+            Updater.shared.launch()
+            // 업데이트로 다시 켜진 경우엔 찾던 걸 이어서 찾는다
+            if Updater.consumeResume() || AppSettings.autoStart { EngineController.shared.start() }
             // 개발용: SEATWATCH_PREVIEW_WINDOW=1 이면 팝오버 내용을 일반 창으로도 띄운다 (스크린샷 확인용)
             if ProcessInfo.processInfo.environment["SEATWATCH_PREVIEW_WINDOW"] == "1" { showPreviewWindows() }
         }
