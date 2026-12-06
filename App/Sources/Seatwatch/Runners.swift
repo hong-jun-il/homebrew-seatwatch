@@ -22,7 +22,10 @@ enum Runners {
             else { return [] }
             return v
         }
-        set { d.set(try? JSONEncoder().encode(newValue), forKey: listKey) }
+        set {
+            d.set(try? JSONEncoder().encode(newValue), forKey: listKey)
+            CleanupKit.refresh(newValue)  // brew uninstall --zap 때 쓸 러너 목록도 맞춘다
+        }
     }
 
     /// 지금 활성 러너 (nil 이면 이 맥)
@@ -68,14 +71,17 @@ enum Runners {
 
     /// 러너 서버에서 Seatwatch 를 완전히 지운다: 서비스를 끄고 서비스 설정·엔진·키·기록이 든 ~/seatwatch 를 지운다.
     /// 서버(가상머신) 자체는 지우지 않는다. SSH 가 안 되면 false.
+    /// 러너 서버에서 돌릴 정리 스크립트 (앱의 "서버에서도 지우기"와 brew uninstall --zap 이 같이 쓴다)
+    nonisolated static let purgeScript = """
+        sudo systemctl disable --now seatwatch 2>/dev/null
+        sudo rm -f /etc/systemd/system/seatwatch.service /etc/logrotate.d/seatwatch
+        sudo systemctl daemon-reload
+        rm -rf ~/seatwatch
+        echo PURGED
+        """
+
     static func purgeServer(_ r: RemoteRunner) async -> Bool {
-        let script = """
-            sudo systemctl disable --now seatwatch 2>/dev/null
-            sudo rm -f /etc/systemd/system/seatwatch.service /etc/logrotate.d/seatwatch
-            sudo systemctl daemon-reload
-            rm -rf ~/seatwatch
-            echo PURGED
-            """
+        let script = purgeScript
         let res = await RunnerInstaller.exec(
             "/usr/bin/ssh",
             [

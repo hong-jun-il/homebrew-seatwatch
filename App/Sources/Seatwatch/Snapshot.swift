@@ -8,6 +8,8 @@ enum Snapshot {
     static func run(to dir: String) {
         let engine = EngineController.shared
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        // 메인 화면들은 계정을 연결한 상태로 찍는다 (개발용 설정 도메인이라 설치된 앱과 상관없음)
+        AppSettings.accountVerified = true
         for kind in ["running", "success", "failed", "preparing"] {
             engine.loadPreview(kind)
             for scheme in [ColorScheme.light, .dark] {

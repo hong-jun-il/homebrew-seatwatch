@@ -193,7 +193,7 @@ final class EngineController {
         set { AppSettings.defaults.set(newValue, forKey: "searchFinished") }
     }
     /// 시작(다시 시작) 버튼을 누를 수 있는지
-    var canResume: Bool { isLive || !Self.searchFinished }
+    var canResume: Bool { isLive || (!Self.searchFinished && SearchTarget.hasSaved) }
 
     func start() {
         isRemote = !AppSettings.remoteHost.isEmpty
@@ -201,7 +201,8 @@ final class EngineController {
             connectRemote()
             return
         }
-        guard process == nil, phase != .success, !Self.searchFinished else { return }
+        // 사용자가 "찾기"로 고른 대상이 있을 때만 (처음 켰을 때 기본값 ARM 으로 저절로 찾지 않게)
+        guard process == nil, phase != .success, !Self.searchFinished, SearchTarget.hasSaved else { return }
         // 계정을 연결하기 전엔 찾기를 시작하지 않는다 (시안 5a). 설정 파일이 없으면 엔진이 헛돌기만 한다.
         guard OracleSetup.isConfigured else { return }
         stopping = false
@@ -292,7 +293,7 @@ final class EngineController {
         remoteDownSince = nil
 
         Runners.setActive(runner)
-        if phase != .success && !Self.searchFinished {
+        if phase != .success && !Self.searchFinished && SearchTarget.hasSaved {
             phase = .running
             nextAt = resumeAt  // 기다리는 동안 "다음 시도" 카운트다운이 보이게
         }
@@ -300,7 +301,7 @@ final class EngineController {
             MainActor.assumeIsolated {
                 let e = EngineController.shared
                 e.pendingRestart = nil
-                if !AppSettings.remoteHost.isEmpty && !Self.searchFinished {
+                if !AppSettings.remoteHost.isEmpty && !Self.searchFinished && SearchTarget.hasSaved {
                     // 지금 찾는 대상·설정을 새 러너에 맞춘 뒤 켠다 (러너에는 설치할 때의 대상이 남아 있을 수 있어서)
                     e.remoteRun(Self.remoteEnvEdit(e.runnerEnvironment, then: "sudo systemctl enable --now seatwatch"))
                 }

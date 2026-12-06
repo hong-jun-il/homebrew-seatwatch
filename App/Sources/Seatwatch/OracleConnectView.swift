@@ -366,7 +366,8 @@ enum OracleConfigFile {
         return out.map { (name: $0.0, values: $0.1) }
     }
 
-    static func profiles() -> [String] { parse().map(\.name) }
+    /// 고를 수 있는 프로필. 러너 전용 키(seatwatch-runner)는 서버 만들기만 되는 키라 이 맥의 계정으로 고르지 못하게 뺀다.
+    static func profiles() -> [String] { parse().map(\.name).filter { $0 != "seatwatch-runner" } }
 
     /// 고를 프로필: 앱 설정 값이 있으면 그것, 없으면 seatwatch → DEFAULT → 첫 번째
     static func defaultProfile() -> String {

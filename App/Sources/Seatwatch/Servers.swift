@@ -136,6 +136,9 @@ struct SearchTarget: Codable, Equatable {
     func save() {
         if let d = try? JSONEncoder().encode(self) { UserDefaults.standard.set(d, forKey: Self.key) }
     }
+
+    /// 사용자가 서버 목록에서 "찾기"를 눌러 고른 대상이 있는지. 없으면 기본값(ARM)으로 저절로 찾지 않는다.
+    static var hasSaved: Bool { UserDefaults.standard.data(forKey: key) != nil }
 }
 
 /// 회수 위험 판정 (시안 8a)
@@ -443,9 +446,10 @@ extension AppSettings {
         get { defaults.string(forKey: "accountPlan") ?? "" }
         set { defaults.set(newValue, forKey: "accountPlan") }
     }
-    /// 계정 연결 확인(시안 5c)을 통과했는지. 예전 설치본은 값이 없으니 연결된 것으로 본다.
+    /// 계정 연결 확인(시안 5c)을 통과했는지. 값이 없으면(처음 설치, 설정을 지운 뒤) 연결 전으로 본다:
+    /// ~/.oci/config 에 프로필이 남아 있어도 처음엔 반드시 계정 연결 화면(시안 5a)부터 거친다.
     static var accountVerified: Bool {
-        get { defaults.object(forKey: "accountVerified") as? Bool ?? true }
+        get { defaults.bool(forKey: "accountVerified") }
         set { defaults.set(newValue, forKey: "accountVerified") }
     }
     /// 연결 직후 메인 화면에 "계정을 연결했어요" 안내(시안 5d)를 띄울지. 찾기를 시작하면 내린다.
