@@ -126,7 +126,9 @@ enum Snapshot {
     }
 
     private static func writeHosted<V: View>(_ view: V, dark: Bool, to path: String) {
-        let host = NSHostingView(rootView: view)
+        // 투명 배경 그대로 찍으면 어디서 보느냐에 따라 이상하게 보여서, 실제 팝오버처럼
+        // 데스크톱 그러데이션 위에 둥근 카드로 올려 찍는다 (시안의 배경색과 같은 계열)
+        let host = NSHostingView(rootView: SnapshotFrame(dark: dark) { view })
         let size = host.fittingSize
         let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -10000, y: -10000), size: size),
                               styleMask: [.borderless], backing: .buffered, defer: false)
@@ -152,5 +154,37 @@ enum Snapshot {
         let rep = NSBitmapImageRep(cgImage: cg)
         guard let png = rep.representation(using: .png, properties: [:]) else { return }
         try? png.write(to: URL(fileURLWithPath: path))
+    }
+}
+
+/// 스냅샷용 액자: 시안처럼 따뜻한 데스크톱 그러데이션 위에 팝오버 카드(둥근 모서리·그림자)
+private struct SnapshotFrame<Content: View>: View {
+    let dark: Bool
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        content
+            .background(dark ? Color(red: 0.17, green: 0.16, blue: 0.15) : Color(red: 0.98, green: 0.97, blue: 0.96))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.black.opacity(dark ? 0.5 : 0.14), lineWidth: 0.5))
+            .shadow(color: .black.opacity(dark ? 0.45 : 0.2), radius: 24, y: 12)
+            .padding(36)
+            .background(desk)
+            .environment(\.colorScheme, dark ? .dark : .light)
+    }
+
+    private var desk: some View {
+        let c: (Color, Color, Color, Color) = dark
+            ? (.hex(0x6B4A2A), .hex(0x1F4A4A), .hex(0x4A2F2C), .hex(0x1C1A18))
+            : (.hex(0xE9C9A0), .hex(0x9CC4C0), .hex(0xD8B3A8), .hex(0xE7E1D8))
+        return GeometryReader { g in
+            let r = max(g.size.width, g.size.height)
+            ZStack {
+                c.3
+                RadialGradient(colors: [c.0, c.0.opacity(0)], center: UnitPoint(x: 0.8, y: 0.2), startRadius: 0, endRadius: r * 0.55)
+                RadialGradient(colors: [c.1, c.1.opacity(0)], center: UnitPoint(x: 0.15, y: 0.75), startRadius: 0, endRadius: r * 0.55)
+                RadialGradient(colors: [c.2, c.2.opacity(0)], center: UnitPoint(x: 0.7, y: 0.9), startRadius: 0, endRadius: r * 0.45)
+            }
+        }
     }
 }
