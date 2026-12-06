@@ -105,7 +105,7 @@ struct RunnerPanel: View {
     let onAdd: () -> Void
     var onEdit: (RemoteRunner) -> Void = { _ in }
     @Environment(EngineController.self) private var engine
-    @State private var selected: String = AppSettings.remoteHost  // "" = 이 맥
+    @State var selected: String = AppSettings.remoteHost  // "" = 이 맥
     @State private var runners: [RemoteRunner] = Runners.list
     @State private var pendingDelete: RemoteRunner?
     /// 서버까지 지우는 중이거나 지운 결과 (목록 아래 한 줄)
@@ -313,12 +313,12 @@ struct AddRunnerPanel: View {
     let onBack: () -> Void
     let onAdded: () -> Void
     @Environment(EngineController.self) private var engine
-    @State private var name = ""  // 비워 두면 "원격 러너"로 저장
-    @State private var host = ""
-    @State private var key = Runners.detectKey()
-    @State private var test: Runners.TestResult = .idle
+    @State var name = ""  // 비워 두면 "원격 러너"로 저장
+    @State var host = ""
+    @State var key = Runners.detectKey()
+    @State var test: Runners.TestResult = .idle
     @State private var loaded = false
-    @State private var installer = RunnerInstaller()
+    @State var installer = RunnerInstaller()
     /// 주소를 바꿀 때 예전 서버의 엔진을 끄는 중 / 끄지 못했을 때 안내
     @State private var stoppingOld = false
     @State private var oldStopFailed: String?

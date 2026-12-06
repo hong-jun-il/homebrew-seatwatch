@@ -135,6 +135,8 @@ enum Fmt {
     }
 
     static func spec(_ c: EngineConfig) -> String {
+        // AMD Micro 는 고정 사양: 서버 목록과 같은 표기로 (엔진은 OCPUS=1 로 알려 주지만 실제로는 1/8코어)
+        if c.shape == SearchTarget.microShape { return "AMD Micro · 1/8코어 · 1GB" }
         let arch = c.shape.contains("A1") ? "ARM" : c.shape.contains("E2") ? "AMD" : c.shape
         return "\(arch) · \(Int(c.ocpus))코어 · \(Int(c.memory))GB"
     }
