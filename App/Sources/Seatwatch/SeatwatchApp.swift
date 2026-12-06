@@ -6,11 +6,17 @@ struct SeatwatchApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var engine = EngineController.shared
 
-    init() { AppSettings.register() }
+    init() {
+        AppSettings.register()
+        MainActor.assumeIsolated { Runners.migrate() } // 예전에 defaults 로만 켠 원격 러너를 목록에 올림
+    }
 
     var body: some Scene {
         MenuBarExtra {
             PopoverView().environment(engine)
+                // 메뉴 막대 전용 앱은 팝오버를 열어도 "활성 앱"이 아니라서, macOS 가 커서 변경(손가락 커서)을 무시한다.
+                // 팝오버가 열릴 때 앱을 활성화해 버튼 위 손가락 커서가 실제로 보이게 한다.
+                .onAppear { NSApp.activate() }
         } label: {
             MenuBarLabel(engine: engine)
         }
@@ -47,6 +53,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         src.resume()
         sigterm = src
         MainActor.assumeIsolated {
+            // 개발용: SEATWATCH_TEST_INSTALL=user@host 면 원격 러너 원클릭 설치만 돌리고 단계별 결과를 출력한 뒤 끝낸다
+            if let host = ProcessInfo.processInfo.environment["SEATWATCH_TEST_INSTALL"] {
+                let inst = RunnerInstaller()
+                inst.install(host: host, key: AppSettings.remoteKey)
+                Task { @MainActor in
+                    while inst.phase == .running { try? await Task.sleep(for: .milliseconds(300)) }
+                    for id in RunnerInstaller.StepID.allCases {
+                        let st = inst.steps[id] ?? .init()
+                        print("\(id.rawValue): \(st.state) · \(st.msg)")
+                    }
+                    print("result: \(inst.phase)")
+                    exit(0)
+                }
+                return
+            }
+            if let dir = ProcessInfo.processInfo.environment["SEATWATCH_RENDER_ICON"] {
+                AppIcon.renderIconset(to: dir)
+                exit(0)
+            }
             if let dir = ProcessInfo.processInfo.environment["SEATWATCH_SNAPSHOT"] {
                 Snapshot.run(to: dir)
                 exit(0)
@@ -64,7 +89,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor private func showPreviewWindows() {
         let modes: [(String, NSAppearance.Name)] = [("라이트", .aqua), ("다크", .darkAqua)]
         for (i, (title, appearance)) in modes.enumerated() {
-            let host = NSHostingView(rootView: PopoverView().environment(EngineController.shared))
+            // SEATWATCH_PREVIEW_SCREEN=runners 면 러너 선택 화면으로 연다
+            let start: PopoverView.Screen? = ProcessInfo.processInfo.environment["SEATWATCH_PREVIEW_SCREEN"] == "runners" ? .runners : nil
+            let host = NSHostingView(rootView: PopoverView(start: start).environment(EngineController.shared))
             let w = NSWindow(contentRect: NSRect(x: 200 + i * 360, y: 300, width: 320, height: 480),
                              styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
             w.title = "Seatwatch 미리보기 · \(title)"

@@ -6,6 +6,8 @@
 //	seatwatch-engine --check   설정만 확인 (아무것도 만들지 않음)
 //	seatwatch-engine --mock    오라클을 부르지 않는 가짜 클라우드로 실행 (앱 화면 시험용, SEATWATCH_MOCK=1 과 같음)
 //	                           MOCK_WAIT(간격, 기본 5초) · MOCK_SUCCESS_AFTER(n번째에 성공, 기본 0=안 함) · MOCK_THROTTLE_EVERY(429 주기, 기본 4)
+//	seatwatch-engine --servers 계정의 서버 목록·플랜을 JSON 한 줄로 (앱 서버 목록용)
+//	seatwatch-engine --metrics <서버 ID>  최근 7일 회수 기준 지표를 JSON 한 줄로
 //
 // SEATWATCH_JSON=1 이면 stdout 에 한 줄짜리 JSON 이벤트만 쓰고, 사람용 로그는 stderr 로 보낸다.
 //
@@ -422,11 +424,16 @@ func (e *Engine) setupWithRetry(ctx context.Context, check bool) bool {
 	}
 }
 
+// sshKeyNames 는 ~/.ssh 에서 찾을 키 이름 순서. 이 프로젝트 키(oci_ed25519)를 먼저 보고, 없으면 OpenSSH 기본 이름을 최신 방식부터 본다.
+// 맥 앱의 Runners.detectKey 와 같은 순서여야 한다.
+var sshKeyNames = []string{"oci_ed25519", "id_ed25519", "id_rsa", "id_ecdsa"}
+
 // SSH 공개키를 찾거나(없으면) 새로 만든다. 실제 시도할 때만 만든다.
 func (e *Engine) ensureSSHKey(create bool) {
 	home, _ := os.UserHomeDir()
 	if e.cfg.SSH == "" {
-		for _, k := range []string{"id_ed25519.pub", "id_rsa.pub", "id_ecdsa.pub", "oci_ed25519.pub"} {
+		for _, name := range sshKeyNames {
+			k := name + ".pub"
 			p := filepath.Join(home, ".ssh", k)
 			if _, err := os.Stat(p); err == nil {
 				e.cfg.SSH = p
@@ -644,8 +651,10 @@ func (e *Engine) run(ctx context.Context) {
 func main() {
 	cfg := loadConfig()
 	check, mock, stats, csvOut := false, os.Getenv("SEATWATCH_MOCK") == "1", false, false
-	for _, a := range os.Args[1:] {
-		switch a {
+	query, queryID := "", ""
+	args := os.Args[1:]
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; a {
 		case "--check":
 			check = true
 		case "--mock":
@@ -654,10 +663,26 @@ func main() {
 			stats = true
 		case "--csv":
 			csvOut = true
+		case "--servers":
+			query = "servers"
+		case "--metrics":
+			query = "metrics"
+			if i+1 < len(args) {
+				i++
+				queryID = args[i]
+			}
 		default:
-			fmt.Fprintf(os.Stderr, "알 수 없는 옵션: %s (쓸 수 있는 것: --check, --mock, --stats [--csv])\n", a)
+			fmt.Fprintf(os.Stderr, "알 수 없는 옵션: %s (쓸 수 있는 것: --check, --mock, --stats [--csv], --servers, --metrics <서버 ID>)\n", a)
 			os.Exit(2)
 		}
+	}
+	if query != "" {
+		// 앱 서버 목록·회수 지표용 일회성 조회: 엔진을 돌리지 않고 결과 JSON 한 줄만 낸다
+		if err := runQuery(os.Stdout, &Engine{cfg: cfg}, query, queryID); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 	var cloud Cloud = &ociCloud{}
 	if mock {

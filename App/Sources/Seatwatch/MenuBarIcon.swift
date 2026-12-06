@@ -14,6 +14,7 @@ enum MenuBarIcon {
         case searching(step: Int)
         case paused(step: Int)
         case secured
+        case disconnected   // 원격 러너와 연결이 끊김: 점선 외곽선만 (시안 7c)
     }
 
     /// 시안의 SVG 좌표계(18×18, y 아래로) 그대로 쓴 구름 외곽선
@@ -46,6 +47,7 @@ enum MenuBarIcon {
         case .searching: "Seatwatch: 자리 찾는 중"
         case .paused: "Seatwatch: 일시정지"
         case .secured: "Seatwatch: 서버 확보함"
+        case .disconnected: "Seatwatch: 러너 연결 끊김"
         }
         cache[kind] = img
         return img
@@ -73,6 +75,13 @@ enum MenuBarIcon {
                 NSGraphicsContext.restoreGraphicsState()
             }
             stroke(cloud, ink)
+        case .disconnected:
+            let p = cloud.copy() as! NSBezierPath
+            p.lineWidth = lineWidth
+            p.lineJoinStyle = .round
+            p.setLineDash([2, 2], count: 2, phase: 0)
+            ink.setStroke()
+            p.stroke()
         case .secured:
             // 꽉 찬 구름 + 가운데 원은 뚫린 구멍 (even-odd)
             let solid = cloud.copy() as! NSBezierPath

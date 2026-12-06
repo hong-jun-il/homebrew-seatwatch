@@ -158,6 +158,8 @@ struct SettingsDraft: Equatable {
 }
 
 struct SettingsView: View {
+    /// "오라클 계정 연결…" 을 누르면 팝오버가 마법사 화면으로 바꾼다
+    var onConnectOracle: () -> Void = {}
     @Environment(EngineController.self) private var engine
     @State private var saved = SettingsDraft.load()
     @State private var draft = SettingsDraft.load()
@@ -185,6 +187,7 @@ struct SettingsView: View {
                             .trimmingCharacters(in: .whitespacesAndNewlines)
                         testResult = ""
                     }
+                    .pointerCursor()
                     Button(testing ? "보내는 중…" : "테스트 메시지 보내기") {
                         testing = true
                         Task {
@@ -192,6 +195,7 @@ struct SettingsView: View {
                             testing = false
                         }
                     }
+                    .pointerCursor()
                     .disabled(draft.discordWebhook.isEmpty || testing)
                     if !testResult.isEmpty {
                         Text(testResult).font(.caption).foregroundStyle(.secondary)
@@ -204,22 +208,23 @@ struct SettingsView: View {
                 TextField("CLI 프로필", text: $draft.profile, prompt: Text("seatwatch"))
                 Text("~/.oci/config 의 프로필 이름이에요. 비우면 seatwatch 를 써요.")
                     .font(.caption).foregroundStyle(.secondary)
-            }
-            Section("서버") {
-                TextField("인스턴스 이름", text: $draft.name)
-                Picker("운영체제", selection: $draft.os) {
-                    ForEach(AppSettings.osChoices, id: \.label) { Text($0.label).tag($0.label) }
+                HStack {
+                    Text(OracleSetup.isConfigured ? "연결됨" : "아직 연결 안 됨")
+                        .font(.caption).foregroundStyle(OracleSetup.isConfigured ? .green : .secondary)
+                    Spacer()
+                    Button(OracleSetup.isConfigured ? "다시 확인…" : "오라클 계정 연결…", action: onConnectOracle)
+                        .pointerCursor()
                 }
-                Stepper("OCPU \(draft.ocpus)개", value: $draft.ocpus, in: 1...2)
-                Stepper("메모리 \(draft.memory)GB", value: $draft.memory, in: 1...12)
-                Text("무료 한도는 ARM 합계 2 OCPU · 12GB 예요 (2026년 8월부터). 넘으면 ARM 서버가 모두 중지되고 30일 뒤 삭제돼요.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
+            // 서버 칸(이름·OCPU·메모리·운영체제)은 빠졌다 (시안 4d): 사양은 서버 목록에서 자리마다 "찾기"를 펼쳐 정한다.
             Section("재시도") {
                 Stepper("간격 \(draft.interval)초", value: $draft.interval, in: AppSettings.minInterval...600, step: 5)
                 Toggle("앱을 열면 바로 찾기 시작", isOn: $draft.autoStart)
                 Text("오라클은 계정 전체에서 약 100~110초에 1건만 받아요. 이보다 짧으면 429(요청 과다)가 자주 나요.")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("앱") {
+                LoginItemToggle()
             }
             Section("기록") {
                 Toggle("시도 기록 남기기", isOn: $draft.recordAttempts)
@@ -228,6 +233,7 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     Button("Finder에서 보기") { AppSettings.revealRecords() }
+                        .pointerCursor()
                 }
             }
         }
@@ -243,9 +249,11 @@ struct SettingsView: View {
                 .lineLimit(1)
             Spacer(minLength: 0)
             Button("되돌리기") { draft = saved; testResult = "" }
+                .pointerCursor()
                 .disabled(!dirty)
             Button("저장") { save() }
                 .keyboardShortcut(.defaultAction)
+                .pointerCursor()
                 .disabled(!dirty)
         }
         .controlSize(.small)

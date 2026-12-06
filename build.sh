@@ -19,8 +19,20 @@ mkdir -p "$GO_OUT"
 (cd engine && CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o "../$GO_OUT/seatwatch-engine-amd64" .)
 lipo -create -output "$APP/Contents/Resources/seatwatch-engine" "$GO_OUT/seatwatch-engine-arm64" "$GO_OUT/seatwatch-engine-amd64"
 
-# 첫 API 키 설정 스크립트 (Cask 안내에서 실행)
-cp engine/seatwatch-setup.sh "$APP/Contents/Resources/seatwatch-setup.sh"
+# 원격 러너용 리눅스 엔진 (앱이 SSH 로 서버에 올린다: 원격 러너 원클릭 설치)
+for arch in amd64 arm64; do
+  mkdir -p "$APP/Contents/Resources/runner/linux-$arch"
+  (cd engine && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w" -o "../$APP/Contents/Resources/runner/linux-$arch/seatwatch-engine" .)
+done
+
+# 앱 아이콘 (App/Assets/AppIcon.icns: 앱의 SEATWATCH_RENDER_ICON 으로 그린 것)
+cp App/Assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+
+# "오라클 계정 연결" 마법사 (Go, oci-cli 필요 없음)
+(cd engine && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o "../$GO_OUT/seatwatch-setup-arm64" ./cmd/seatwatch-setup)
+(cd engine && CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o "../$GO_OUT/seatwatch-setup-amd64" ./cmd/seatwatch-setup)
+lipo -create -output "$GO_OUT/seatwatch-setup" "$GO_OUT/seatwatch-setup-arm64" "$GO_OUT/seatwatch-setup-amd64"
+cp "$GO_OUT/seatwatch-setup" "$APP/Contents/Resources/seatwatch-setup"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -36,6 +48,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>NSLocalNetworkUsageDescription</key><string>같은 네트워크에 있는 원격 러너(집 서버, 가상 머신 등)에 SSH 로 접속하려면 로컬 네트워크 접근이 필요해요.</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>

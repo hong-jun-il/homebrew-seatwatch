@@ -12,6 +12,9 @@ cask "seatwatch" do
 
   app "Seatwatch.app"
 
+  # 지우기 전에 앱을 종료한다 (앱이 끝나면서 엔진도 같이 끈다)
+  uninstall quit: "local.seatwatch"
+
   caveats <<~EOS
     처음 한 번 오라클 API 키를 설정하세요:
       #{appdir}/Seatwatch.app/Contents/Resources/seatwatch-setup.sh --region <지역>

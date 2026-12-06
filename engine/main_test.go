@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -109,5 +111,29 @@ func TestKeyHint(t *testing.T) {
 	e.cfg.SSHKeyHint = "~/.ssh/oci_ed25519"
 	if h := e.keyHint(); h != "~/.ssh/oci_ed25519" {
 		t.Fatalf("SSH_KEY_HINT 우선: %q", h)
+	}
+}
+
+func TestSSHKeyOrder(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".ssh")
+	os.MkdirAll(dir, 0o700)
+	find := func() string {
+		e := &Engine{}
+		e.ensureSSHKey(false)
+		return filepath.Base(e.cfg.SSH)
+	}
+	if got := find(); got != "oci_ed25519.pub" {
+		t.Fatalf("키가 없을 때 = %s, oci_ed25519.pub 여야 함", got)
+	}
+	os.WriteFile(filepath.Join(dir, "id_rsa.pub"), []byte("x"), 0o600)
+	os.WriteFile(filepath.Join(dir, "id_ed25519.pub"), []byte("x"), 0o600)
+	if got := find(); got != "id_ed25519.pub" {
+		t.Fatalf("기본 키만 있을 때 = %s, id_ed25519.pub 여야 함", got)
+	}
+	os.WriteFile(filepath.Join(dir, "oci_ed25519.pub"), []byte("x"), 0o600)
+	if got := find(); got != "oci_ed25519.pub" {
+		t.Fatalf("프로젝트 키도 있을 때 = %s, oci_ed25519.pub 여야 함", got)
 	}
 }
