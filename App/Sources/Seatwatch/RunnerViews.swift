@@ -79,7 +79,8 @@ struct RunnerPanel: View {
             VStack(spacing: 2) {
                 row(id: "", name: "이 맥", tag: "기본", sub: "맥이 깨어 있을 때만 돌아요")
                 ForEach(runners) { r in
-                    row(id: r.host, name: r.name, tag: "원격", sub: "\(r.host) · SSH", edit: { onEdit(r) })
+                    row(id: r.host, name: r.name, tag: "원격", sub: "\(r.host) · SSH", edit: { onEdit(r) },
+                        delete: { pendingDelete = r })
                         .contextMenu {
                             Button("수정…") { onEdit(r) }
                             Button("목록에서 지우기…", role: .destructive) { pendingDelete = r }
@@ -141,7 +142,8 @@ struct RunnerPanel: View {
         if selected == r.host { selected = "" }
     }
 
-    private func row(id: String, name: String, tag: String, sub: String, edit: (() -> Void)? = nil) -> some View {
+    private func row(id: String, name: String, tag: String, sub: String, edit: (() -> Void)? = nil,
+                     delete: (() -> Void)? = nil) -> some View {
         let on = selected == id
         let active = id == AppSettings.remoteHost
         let dot: Color = !active ? .clear
@@ -168,6 +170,14 @@ struct RunnerPanel: View {
                         .buttonStyle(FillButtonStyle(bg: .clear, fg: p.muted, hover: p.ghostHover,
                                                      font: .system(size: 11), padH: 6, padV: 4, radius: 6))
                         .help("러너 수정")
+                }
+                if let delete {
+                    // 지우기: 누르면 확인창 (지금 쓰는 러너면 이 맥으로 넘어간다는 안내)
+                    Button(action: delete) { Image(systemName: "trash").font(.system(size: 11, weight: .semibold)) }
+                        .buttonStyle(FillButtonStyle(bg: .clear, fg: p.failText, hover: p.failBG,
+                                                     font: .system(size: 11), padH: 6, padV: 4, radius: 6))
+                        .help("러너 지우기")
+                        .accessibilityLabel("러너 지우기")
                 }
                 Circle().fill(dot).frame(width: 7, height: 7)
             }
