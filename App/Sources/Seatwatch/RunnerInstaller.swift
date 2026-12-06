@@ -118,13 +118,8 @@ final class RunnerInstaller {
             let pub = key + ".pub"
             guard FileManager.default.fileExists(atPath: pub) else { return fail(.keys, "SSH 공개키가 없어요: \(pub)") }
             try FileManager.default.copyItem(atPath: pub, toPath: tmp.appendingPathComponent("target_key.pub").path)
-            var env = AppSettings.engineEnvironment
-            env["PROFILE"] = "seatwatch-runner"
-            env["OCI_CLI_CONFIG_FILE"] = "\(remote)/oci/config"
-            env["SSH_KEY"] = "\(remote)/target_key.pub"
-            env["LOG_FILE"] = "\(remote)/seatwatch.log"
-            env["SSH_KEY_HINT"] = "~/.ssh/" + (key as NSString).lastPathComponent
-            let envText = env.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "\n") + "\n"
+            let envText = Self.envFile(
+                base: AppSettings.engineEnvironment, target: EngineController.shared.target, remote: remote, key: key)
             try write(envText, tmp.appendingPathComponent("seatwatch.env"))
             // 이 맥의 시도 기록: 서버에 기록이 없을 때만 쓰여서 간격·통계가 이어진다
             let local = AppSettings.logsFolder.appendingPathComponent("attempts.jsonl")
@@ -137,11 +132,8 @@ final class RunnerInstaller {
         let files = (try? FileManager.default.contentsOfDirectory(atPath: tmp.path)) ?? []
         let ups = await Self.exec("/usr/bin/scp", ["-q"] + ssh + files.map { tmp.appendingPathComponent($0).path } + ["\(host):seatwatch/"])
         guard ups.status == 0 else { return fail(.keys, "키·설정을 복사하지 못했어요 · \(ups.lastErr)") }
-        let d = AppSettings.defaults
-        set(
-            .keys, .done,
-            "서버 만들기 전용 키 · \(d.integer(forKey: AppSettings.Key.ocpus))코어 \(d.integer(forKey: AppSettings.Key.memory))GB · \(AppSettings.interval)초 간격"
-        )
+        let target = EngineController.shared.target
+        set(.keys, .done, "서버 만들기 전용 키 · \(target.name) \(target.specLine) · \(AppSettings.interval)초 간격")
         if cancelled { return finish(false, "취소했어요") }
 
         // 4. 서비스 등록 (설치만. 이미 돌고 있었으면 새 엔진으로 다시 켠다)
@@ -209,6 +201,19 @@ final class RunnerInstaller {
     private func write(_ text: String, _ url: URL) throws {
         try text.write(to: url, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
+    /// 러너의 seatwatch.env 내용. 공통 설정 위에 지금 찾는 대상(서버 목록에서 고른 사양)을 덮어쓴다.
+    /// 대상을 빠뜨리면 엔진이 기본값(ARM a1-free)으로 찾다가 이미 있는 서버를 보고 멈춘다.
+    nonisolated static func envFile(base: [String: String], target: SearchTarget, remote: String, key: String) -> String {
+        var env = base
+        env.merge(target.environment) { _, new in new }
+        env["PROFILE"] = "seatwatch-runner"
+        env["OCI_CLI_CONFIG_FILE"] = "\(remote)/oci/config"
+        env["SSH_KEY"] = "\(remote)/target_key.pub"
+        env["LOG_FILE"] = "\(remote)/seatwatch.log"
+        env["SSH_KEY_HINT"] = "~/.ssh/" + (key as NSString).lastPathComponent
+        return env.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "\n") + "\n"
     }
 
     private static func enginePath(_ arch: String) -> String? {

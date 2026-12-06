@@ -115,16 +115,11 @@ enum AppSettings {
     }
     static var autoStart: Bool { defaults.bool(forKey: Key.autoStart) }
 
+    /// 엔진 공통 설정. 무엇을 찾을지(이름·사양·운영체제)는 여기 없고 SearchTarget.environment 를 덮어써서 넘긴다.
     static var engineEnvironment: [String: String] {
-        let os = osChoices.first { $0.label == defaults.string(forKey: Key.os) } ?? osChoices[0]
-        return [
+        [
             "PROFILE": defaults.string(forKey: Key.profile) ?? "seatwatch",
             "INTERVAL": String(interval),
-            "OCPUS": String(defaults.integer(forKey: Key.ocpus)),
-            "MEMORY_GB": String(defaults.integer(forKey: Key.memory)),
-            "OS_NAME": os.name,
-            "OS_VERSION": os.version,
-            "DISPLAY_NAME": defaults.string(forKey: Key.name) ?? "a1-free",
             "DISCORD_WEBHOOK_URL": isDiscordWebhook(discordWebhook) ? discordWebhook : "",
             // 끄면 엔진이 attempts.jsonl 에 시도 기록을 남기지 않는다
             "SEATWATCH_RECORD": defaults.bool(forKey: Key.recordAttempts) ? "1" : "0",
