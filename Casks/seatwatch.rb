@@ -15,7 +15,7 @@ cask "seatwatch" do
   uninstall quit: "seatwatch"
 
   caveats <<~EOS
-    open -a Seatwatch
+    실행: open -a seatwatch
     열리지 않으면: 시스템 설정 > 개인정보 보호 및 보안 > 그래도 열기
   EOS
 

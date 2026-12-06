@@ -34,7 +34,7 @@ enum Runners {
 
     static func setActive(_ r: RemoteRunner?) {
         d.set(r?.host ?? "", forKey: AppSettings.Key.remoteHost)
-        if let r { d.set(r.key, forKey: AppSettings.Key.remoteKeyFile) }
+        if let r { d.set(r.key, forKey: AppSettings.Key.remoteIdentity) }
     }
 
     static func add(_ r: RemoteRunner) {

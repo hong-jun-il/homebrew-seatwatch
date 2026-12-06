@@ -44,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)  // Dock 아이콘 없이 메뉴 막대에만
         LoginItem.enableOnFirstLaunch()  // 기본으로 로그인 시 자동 실행
+        FirstLaunch.openPopoverOnce()  // 처음 실행하면 팝오버를 펼쳐서 어디 있는지 보여 준다
         // `kill` / 로그아웃으로 종료될 때도 엔진을 같이 끈다 (안 그러면 엔진이 고아로 남는다)
         signal(SIGTERM, SIG_IGN)
         let src = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
@@ -117,5 +118,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             previewWindows.append(w)
         }
         NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+enum FirstLaunch {
+    private static let key = "popoverShownOnce"
+
+    /// 처음 실행할 때 한 번만 메뉴 막대 팝오버를 연다.
+    /// SwiftUI MenuBarExtra 에는 여는 API 가 없어서, 상태 막대 버튼을 찾아 눌러 준다.
+    @MainActor static func openPopoverOnce() {
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        // 상태 막대 아이템이 자리 잡을 때까지 잠깐 기다린다
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            let button = NSApp.windows
+                .filter { $0.className.contains("NSStatusBarWindow") }
+                .compactMap { $0.contentView.flatMap(findButton) }
+                .first
+            guard let button else { return }
+            UserDefaults.standard.set(true, forKey: key)
+            button.performClick(nil)
+        }
+    }
+
+    private static func findButton(in view: NSView) -> NSStatusBarButton? {
+        if let b = view as? NSStatusBarButton { return b }
+        for v in view.subviews { if let b = findButton(in: v) { return b } }
+        return nil
     }
 }
