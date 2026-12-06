@@ -18,9 +18,10 @@ fi
 gcloud firestore fields ttls update expireAt --collection-group=installs --enable-ttl \
   --project "$PID" --quiet >/dev/null 2>&1 || true
 
+# 인스턴스를 1개로 묶어 IP 별 제한(메모리 안)이 서버 전체에 똑같이 걸리고, 몰려도 비용이 늘지 않게 한다
 gcloud functions deploy "$NAME" --gen2 --region "$REGION" --runtime "${RUNTIME:-go127}" \
   --source . --entry-point RegionStats --trigger-http --allow-unauthenticated \
-  --memory 128Mi --max-instances 2 --project "$PID" --quiet >/dev/null
+  --memory 256Mi --cpu 1 --concurrency 20 --max-instances 1 --project "$PID" --quiet >/dev/null
 
 # 이 함수의 요청 로그(호출한 IP 가 들어감)는 저장하지 않는다
 EXCL=seatwatch-region-stats-requests

@@ -153,14 +153,7 @@ struct RunnerPanel: View {
             engine.switchRunner(to: nil)  // 이전 러너 서비스를 멈추고 이 맥으로
         } else {
             // 목록에서 빠진 러너는 앱이 더 이상 멈출 수 없으니, 혹시 켜져 있거나 재부팅 때 켜지지 않게 꺼 둔다 (연결이 안 되면 그냥 넘어감)
-            Task {
-                _ = await RunnerInstaller.exec(
-                    "/usr/bin/ssh",
-                    [
-                        "-i", (r.key as NSString).expandingTildeInPath, "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
-                        r.host, "sudo systemctl disable --now seatwatch",
-                    ])
-            }
+            Task { _ = await Runners.stopEngine(on: r) }
         }
         Runners.remove(r)
         runners = Runners.list
@@ -242,6 +235,9 @@ struct AddRunnerPanel: View {
     @State private var test: Runners.TestResult = .idle
     @State private var loaded = false
     @State private var installer = RunnerInstaller()
+    /// 주소를 바꿀 때 예전 서버의 엔진을 끄는 중 / 끄지 못했을 때 안내
+    @State private var stoppingOld = false
+    @State private var oldStopFailed: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -312,13 +308,24 @@ struct AddRunnerPanel: View {
                 .disabled(host.isEmpty || test == .running)
 
                 Button(action: save) {
-                    Text(editing == nil ? "추가" : "저장").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity)
+                    ZStack {
+                        Text(oldStopFailed != nil ? "그래도 저장" : editing == nil ? "추가" : "저장")
+                            .font(.system(size: 12, weight: .semibold)).opacity(stoppingOld ? 0 : 1)
+                        if stoppingOld { ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14) }
+                    }
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(FillButtonStyle(bg: p.primaryBG, fg: p.primaryText, hover: p.primaryBG.opacity(0.88)))
-                .disabled(!canSave)
+                .disabled(!canSave || stoppingOld)
                 .opacity(canSave ? 1 : 0.35)
             }
             .padding(12)
+            if let msg = oldStopFailed {
+                Text(msg)
+                    .font(.system(size: 11)).foregroundStyle(p.failText).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 14).padding(.bottom, 12)
+            }
         }
         .onAppear {
             guard !loaded, let r = editing else { return }
@@ -469,16 +476,44 @@ struct AddRunnerPanel: View {
             name: name.isEmpty ? "원격 러너" : name,
             host: host.trimmingCharacters(in: .whitespaces),
             key: (key as NSString).expandingTildeInPath)
-        if let old = editing {
+        guard let old = editing else {
+            Runners.add(new)
+            onAdded()
+            return
+        }
+        guard old.host != new.host else {
             Runners.replace(old, with: new)
-            // 지금 쓰는 러너의 연결 정보를 바꿨으면 새 주소·키로 다시 붙는다
+            // 지금 쓰는 러너의 키를 바꿨으면 새 키로 다시 붙는다
             if old.host == AppSettings.remoteHost {
                 Runners.setActive(new)
                 if connectionChanged { engine.reconnectNow() }
             }
-        } else {
-            Runners.add(new)
+            onAdded()
+            return
         }
+        // 주소를 바꿨으면 예전 서버의 엔진부터 끈다. 안 끄면 두 서버가 한 계정으로 같이 요청한다 (429·서버 두 대)
+        if oldStopFailed != nil {  // "그래도 저장": 끄지 못한 채로 진행
+            finishMove(old, new)
+            return
+        }
+        stoppingOld = true
+        Task {
+            let ok = await Runners.stopEngine(on: old)
+            stoppingOld = false
+            if ok {
+                finishMove(old, new)
+            } else {
+                oldStopFailed =
+                    "예전 서버(\(old.host))에 접속하지 못해 엔진을 끄지 못했어요. 그 서버에서 sudo systemctl disable --now seatwatch 로 직접 꺼 주세요."
+            }
+        }
+    }
+
+    private func finishMove(_ old: RemoteRunner, _ new: RemoteRunner) {
+        let wasActive = old.host == AppSettings.remoteHost
+        Runners.replace(old, with: new)
+        // 지금 쓰던 러너면 새 서버로 넘긴다: 찾는 대상·설정을 새 서버에 맞추고 켠다
+        if wasActive { engine.switchRunner(to: new) }
         onAdded()
     }
 

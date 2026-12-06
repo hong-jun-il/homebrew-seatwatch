@@ -1,6 +1,9 @@
 package regionstats
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 )
@@ -55,5 +58,36 @@ func TestRateLimiter(t *testing.T) {
 	}
 	if !l.allow("5.6.7.8", now) || !l.allow("1.2.3.4", now.Add(time.Hour)) {
 		t.Fatal("다른 IP 나 다음 시간은 통과해야 함")
+	}
+}
+
+func TestClientIPUsesAddressAddedByGoogle(t *testing.T) {
+	r := httptest.NewRequest(http.MethodPost, "/ping", nil)
+	r.Header.Set("X-Forwarded-For", "6.6.6.6, 203.0.113.9") // 앞은 보내는 쪽이 적은 가짜, 뒤가 구글이 붙인 실제
+	if got := clientIP(r); got != "203.0.113.9" {
+		t.Fatalf("마지막 주소를 써야 함: %q", got)
+	}
+	r.Header.Set("X-Forwarded-For", "203.0.113.9")
+	if got := clientIP(r); got != "203.0.113.9" {
+		t.Fatalf("하나뿐이면 그 주소: %q", got)
+	}
+}
+
+func TestNewIDsPerIPPerDay(t *testing.T) {
+	l := &rateLimiter{n: map[string]int{}, ids: map[string]map[string]bool{}}
+	now := time.Unix(1_800_000_000, 0)
+	for i := 0; i < newIDsDay; i++ {
+		if !l.allowID("1.2.3.4", fmt.Sprintf("id-%d", i), now) {
+			t.Fatalf("%d번째 ID 는 받아야 함", i)
+		}
+	}
+	if l.allowID("1.2.3.4", "id-new", now) {
+		t.Fatal("하루 한도를 넘은 새 ID 는 걸러야 함")
+	}
+	if !l.allowID("1.2.3.4", "id-0", now) {
+		t.Fatal("이미 본 ID 는 계속 받아야 함")
+	}
+	if !l.allowID("5.6.7.8", "id-new", now) || !l.allowID("1.2.3.4", "id-new", now.Add(24*time.Hour)) {
+		t.Fatal("다른 IP·다음 날은 따로 센다")
 	}
 }
