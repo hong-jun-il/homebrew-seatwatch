@@ -141,7 +141,6 @@ private struct Header: View {
                 Text("Seatwatch").font(.system(size: 13, weight: .bold)).kerning(-0.13)
                 Text(subtitle)
                     .font(.system(size: 11)).foregroundStyle(p.secondary)
-                    .help(StatsReporter.shared.detail(for: engine.config.region) ?? "")
             }
             Spacer(minLength: 0)
             if !beforeAccount { statusPill }
@@ -170,7 +169,6 @@ private struct Header: View {
         if beforeAccount { return "계정 연결 전" }
         var parts = [Fmt.location(engine.config)]
         if engine.isRemote { parts.append(Runners.active?.name ?? "원격 러너") }
-        if let count = StatsReporter.shared.label(for: engine.config.region) { parts.append(count) }
         return parts.joined(separator: " · ")
     }
 
