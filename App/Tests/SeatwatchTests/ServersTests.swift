@@ -80,3 +80,26 @@ struct ServersTests {
         #expect(t.environment["SHAPE"] == SearchTarget.microShape)
     }
 }
+
+@Suite struct SearchTokenTests {
+    @Test func newSearchGetsFreshTokenInEnvironment() {
+        let base = SearchTarget(kind: .micro, name: "amd-micro-1")
+        let a = base.withNewToken()
+        let b = base.withNewToken()
+        #expect(a.token != nil && a.token != b.token)
+        #expect(a.environment["SEARCH_TOKEN"] == a.token)
+    }
+
+    @Test func tokenSurvivesSaveAndLoad() throws {
+        let t = SearchTarget(kind: .arm, name: "a1-1", ocpus: 1, memory: 6).withNewToken()
+        let back = try JSONDecoder().decode(SearchTarget.self, from: JSONEncoder().encode(t))
+        #expect(back.token == t.token)
+    }
+
+    /// 예전에 저장한 대상(표식 없음)은 빈 값을 넘겨 러너 설정의 예전 표식을 지운다
+    @Test func legacyTargetClearsToken() throws {
+        let old = try JSONDecoder().decode(SearchTarget.self, from: Data(#"{"kind":"micro","name":"amd-micro-1"}"#.utf8))
+        #expect(old.token == nil)
+        #expect(old.environment["SEARCH_TOKEN"] == "")
+    }
+}

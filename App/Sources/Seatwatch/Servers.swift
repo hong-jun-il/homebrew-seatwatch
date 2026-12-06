@@ -64,6 +64,9 @@ struct SearchTarget: Codable, Equatable {
     var memory: Int = 12
     /// AppSettings.osChoices 의 label (예: "Ubuntu 24.04")
     var os: String = "Ubuntu 24.04"
+    /// 찾기마다 새로 만드는 고유 표식. 엔진이 서버에 태그로 붙이고, 이미 잡았는지를 이름 대신 이걸로 판단한다.
+    /// (이름은 사용자가 마음대로 짓고 오라클 콘솔에서 바꿀 수도 있어서)
+    var token: String?
 
     static let armShape = "VM.Standard.A1.Flex"
     static let microShape = "VM.Standard.E2.1.Micro"
@@ -88,6 +91,14 @@ struct SearchTarget: Codable, Equatable {
         ocpus = try c.decodeIfPresent(Int.self, forKey: .ocpus) ?? (kind == .arm ? AppSettings.legacyOCPUs : 1)
         memory = try c.decodeIfPresent(Int.self, forKey: .memory) ?? (kind == .arm ? AppSettings.legacyMemory : 1)
         os = try c.decodeIfPresent(String.self, forKey: .os) ?? AppSettings.legacyOS
+        token = try c.decodeIfPresent(String.self, forKey: .token)
+    }
+
+    /// 새 찾기: 고유 표식을 새로 붙인 사본
+    func withNewToken() -> SearchTarget {
+        var t = self
+        t.token = UUID().uuidString.lowercased()
+        return t
     }
 
     /// 기본 ARM 대상 (예전 설정 화면에 저장해 둔 값이 있으면 그것을 기본값으로)
@@ -105,7 +116,10 @@ struct SearchTarget: Codable, Equatable {
     /// 엔진에 넘길 환경변수 (설정 화면의 값 위에 덮어쓴다)
     var environment: [String: String] {
         let o = AppSettings.osChoices.first { $0.label == os } ?? AppSettings.osChoices[0]
-        var env = ["SHAPE": shape, "DISPLAY_NAME": name, "OS_NAME": o.name, "OS_VERSION": o.version]
+        // SEARCH_TOKEN 은 비어 있어도 넣는다: 원격 러너의 설정 파일에 예전 표식이 남지 않게 (비면 엔진은 이름으로 찾는다)
+        var env = [
+            "SHAPE": shape, "DISPLAY_NAME": name, "OS_NAME": o.name, "OS_VERSION": o.version, "SEARCH_TOKEN": token ?? "",
+        ]
         // Micro 는 Flex 가 아니라 엔진이 무시하지만 기록이 덜 헷갈리게
         env["OCPUS"] = kind == .arm ? String(ocpus) : "1"
         env["MEMORY_GB"] = kind == .arm ? String(memory) : "1"

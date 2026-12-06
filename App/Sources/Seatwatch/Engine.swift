@@ -433,6 +433,7 @@ final class EngineController {
     /// 로컬은 엔진을 새 대상으로 띄우고, 원격은 러너의 seatwatch.env 를 고쳐 서비스를 다시 시작한다.
     func search(_ t: SearchTarget) {
         guard !isLive, pendingRestart == nil else { return }
+        let t = t.withNewToken()  // 이번 찾기의 고유 표식 (엔진이 서버 태그로 붙여 중복을 막는다)
         target = t
         t.save()
         resetRun()

@@ -2,6 +2,8 @@ package main
 
 import (
 	"testing"
+
+	"github.com/oracle/oci-go-sdk/v65/core"
 	"time"
 )
 
@@ -31,5 +33,32 @@ func TestSummarizeDaysAndPercentile(t *testing.T) {
 	}
 	if a, _ := summarize(nil, days, mean); a != nil {
 		t.Fatalf("지표가 없으면 nil 이어야 함")
+	}
+}
+
+func TestMatchExistingUsesSearchTag(t *testing.T) {
+	inst := func(id, name, tag string, st core.InstanceLifecycleStateEnum) core.Instance {
+		s := core.Instance{Id: &id, DisplayName: &name, LifecycleState: st}
+		if tag != "" {
+			s.FreeformTags = map[string]string{searchTagKey: tag}
+		}
+		return s
+	}
+	items := []core.Instance{
+		inst("a", "a1-1", "tok-old", core.InstanceLifecycleStateRunning), // 사용자가 이름을 바꾼 예전 서버
+		inst("b", "amd-micro-1", "", core.InstanceLifecycleStateRunning), // 태그 없는(직접 만든) 서버
+		inst("c", "amd-micro-1", "tok-now", core.InstanceLifecycleStateTerminated),
+	}
+	// 같은 이름이 있어도 표식이 다르면 아직 안 잡은 것
+	if got := matchExisting(items, &Job{DisplayName: "amd-micro-1", Token: "tok-now"}); got != "" {
+		t.Fatalf("지워진 서버나 다른 표식은 무시해야 함, got %q", got)
+	}
+	// 이름을 바꿔도 표식이 같으면 이미 잡은 것
+	if got := matchExisting(items, &Job{DisplayName: "a1-free", Token: "tok-old"}); got != "a" {
+		t.Fatalf("표식으로 찾아야 함, got %q", got)
+	}
+	// 표식이 없는 예전 설정은 이름으로
+	if got := matchExisting(items, &Job{DisplayName: "amd-micro-1"}); got != "b" {
+		t.Fatalf("표식이 없으면 이름으로 찾아야 함, got %q", got)
 	}
 }

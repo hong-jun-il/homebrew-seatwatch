@@ -24,6 +24,7 @@ type mockCloud struct {
 	n        int
 	launched map[string]time.Time // 인스턴스 ID → 생성 시각
 	byName   map[string]string    // 표시 이름 → 인스턴스 ID
+	byToken  map[string]string    // 찾기 표식(태그) → 인스턴스 ID
 }
 
 func newMockCloud() *mockCloud {
@@ -39,6 +40,7 @@ func newMockCloud() *mockCloud {
 		throttleEvery: atoi("MOCK_THROTTLE_EVERY", 4),
 		launched:      map[string]time.Time{},
 		byName:        map[string]string{},
+		byToken:       map[string]string{},
 	}
 }
 
@@ -85,6 +87,9 @@ func (m *mockCloud) Launch(ctx context.Context, e *Engine, j *Job, ad string) (s
 		id := fmt.Sprintf("ocid1.instance.oc1..mock-%s-%d", j.ID, m.n)
 		m.launched[id] = time.Now()
 		m.byName[j.DisplayName] = id
+		if j.Token != "" {
+			m.byToken[j.Token] = id
+		}
 		return id, nil
 	}
 	if m.throttleEvery > 0 && m.n%m.throttleEvery == 0 {
@@ -96,6 +101,9 @@ func (m *mockCloud) Launch(ctx context.Context, e *Engine, j *Job, ad string) (s
 func (m *mockCloud) FindExisting(ctx context.Context, e *Engine, j *Job) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if j.Token != "" {
+		return m.byToken[j.Token]
+	}
 	return m.byName[j.DisplayName]
 }
 

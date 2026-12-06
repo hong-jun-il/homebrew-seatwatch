@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 // 가짜 클라우드의 오류가 진짜 OCI 오류처럼 분류되는지, 성공 뒤 이미 있는 인스턴스로 잡히는지 확인한다.
@@ -34,5 +35,21 @@ func TestMockCloudSequence(t *testing.T) {
 	}
 	if _, _, ip := m.Describe(ctx, e, id); ip == "" {
 		t.Fatal("Describe 가 IP 를 줘야 함")
+	}
+}
+
+func TestMockFindExistingByToken(t *testing.T) {
+	m := &mockCloud{successAfter: 1, launched: map[string]time.Time{}, byName: map[string]string{}, byToken: map[string]string{}}
+	j := &Job{ID: "default", DisplayName: "amd-micro-1", Token: "tok-1"}
+	id, err := m.Launch(context.Background(), nil, j, "AD-1")
+	if err != nil || id == "" {
+		t.Fatalf("launch: %v", err)
+	}
+	if got := m.FindExisting(context.Background(), nil, j); got != id {
+		t.Fatalf("같은 표식은 이미 잡은 것: got %q", got)
+	}
+	// 같은 이름이라도 새 찾기(다른 표식)면 아직 안 잡은 것
+	if got := m.FindExisting(context.Background(), nil, &Job{DisplayName: "amd-micro-1", Token: "tok-2"}); got != "" {
+		t.Fatalf("다른 표식인데 찾음: %q", got)
 	}
 }
