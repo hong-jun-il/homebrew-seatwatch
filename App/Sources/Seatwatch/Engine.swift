@@ -733,13 +733,17 @@ final class EngineController {
         case "success":
             logs.insert(LogEntry(time: base, code: "200", msg: "인스턴스 생성 중"), at: 0)
             instance = InstanceInfo(
-                id: "ocid1.instance.preview", name: "a1-free", ip: "158.180.71.24", user: "ubuntu",
+                id: "ocid1.instance.preview", name: "a1-free", ip: "203.0.113.24", user: "ubuntu",
                 keyPath: NSHomeDirectory() + "/.ssh/oci_ed25519", region: "ap-singapore-2",
                 createdAt: base.addingTimeInterval(-60))
             successAttempt = 383
             phase = .success
         case "failed":
             phase = .failed("인증 실패. API 키 설정(~/.oci/config [seatwatch])과 콘솔에 등록한 공개키를 확인하세요")
+        case "remote":  // 데모용: 원격 러너에서 찾는 중
+            isRemote = true
+            phase = .running
+            nextAt = base.addingTimeInterval(23)
         case "disconnected":
             isRemote = true
             remoteDownSince = base.addingTimeInterval(-180)

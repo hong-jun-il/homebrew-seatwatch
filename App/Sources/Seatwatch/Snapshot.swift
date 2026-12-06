@@ -106,6 +106,11 @@ enum Snapshot {
         fleet.loadPreview()
         engine.loadPreview("running")
         engine.previewTarget(SearchTarget(kind: .micro, name: "amd-micro-1"))
+        // 위쪽 "스펙"도 찾는 대상(AMD Micro)과 맞춘다 (실제 앱은 엔진이 알려 주는 값)
+        engine.config.shape = SearchTarget.microShape
+        engine.config.ocpus = 1
+        engine.config.memory = 1
+        engine.config.name = "amd-micro-1"
         writeHosted(PopoverView().environment(engine), dark: false, to: "\(dir)/servers-light.png")
         writeHosted(PopoverView().environment(engine), dark: true, to: "\(dir)/servers-dark.png")
         // 시안 7a·7b: 러너 엔진을 바꾸는 중 / 바꾸지 못함
@@ -227,10 +232,10 @@ enum Snapshot {
         }
     }
 
-    private static func writeHosted<V: View>(_ view: V, dark: Bool, to path: String) {
+    static func writeHosted<V: View>(_ view: V, dark: Bool, to path: String, canvas: CGSize? = nil) {
         // 투명 배경 그대로 찍으면 어디서 보느냐에 따라 이상하게 보여서, 실제 팝오버처럼
         // 데스크톱 그러데이션 위에 둥근 카드로 올려 찍는다 (시안의 배경색과 같은 계열)
-        let host = NSHostingView(rootView: SnapshotFrame(dark: dark) { view })
+        let host = NSHostingView(rootView: SnapshotFrame(dark: dark, canvas: canvas) { view })
         let size = host.fittingSize
         let window = NSWindow(
             contentRect: NSRect(origin: NSPoint(x: -10000, y: -10000), size: size),
@@ -268,6 +273,8 @@ enum Snapshot {
 /// 스냅샷용 액자: 시안처럼 따뜻한 데스크톱 그러데이션 위에 팝오버 카드(둥근 모서리·그림자)
 private struct SnapshotFrame<Content: View>: View {
     let dark: Bool
+    /// 정하면 카드는 그대로 두고 바탕만 이 크기로 (GIF 장면 크기를 맞출 때). 카드는 위쪽 가운데.
+    var canvas: CGSize? = nil
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -277,6 +284,7 @@ private struct SnapshotFrame<Content: View>: View {
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.black.opacity(dark ? 0.5 : 0.14), lineWidth: 0.5))
             .shadow(color: .black.opacity(dark ? 0.45 : 0.2), radius: 24, y: 12)
             .padding(36)
+            .frame(width: canvas?.width, height: canvas?.height, alignment: .top)
             .background(desk)
             .environment(\.colorScheme, dark ? .dark : .light)
     }

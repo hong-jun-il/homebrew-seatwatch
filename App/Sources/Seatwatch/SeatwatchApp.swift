@@ -91,6 +91,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 AppIcon.renderIconset(to: dir)
                 exit(0)
             }
+            if let dir = ProcessInfo.processInfo.environment["SEATWATCH_DEMO"] {
+                Demo.run(to: dir)
+                exit(0)
+            }
             if let dir = ProcessInfo.processInfo.environment["SEATWATCH_SNAPSHOT"] {
                 Snapshot.run(to: dir)
                 exit(0)

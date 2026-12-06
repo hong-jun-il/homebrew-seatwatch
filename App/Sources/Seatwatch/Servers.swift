@@ -412,7 +412,7 @@ final class Fleet {
 
     private var previewing = false
 
-    func loadPreview(caughtMicro: Bool = false, payg: Bool = false, risk: Bool = false, armSplit: Bool = false) {
+    func loadPreview(caughtMicro: Bool = false, payg: Bool = false, risk: Bool = false, armSplit: Bool = false, empty: Bool = false) {
         previewing = true
         region = "ap-singapore-2"
         plan = payg ? "PAYG" : "FREE_TIER"
@@ -421,12 +421,12 @@ final class Fleet {
             id: "ocid1.instance.preview-a1", name: "a1-free", shape: SearchTarget.armShape,
             ocpus: armSplit ? 1 : 2, memory: armSplit ? 6 : 12,
             state: "RUNNING", ip: "203.0.113.24", created: "2026-12-06T04:50:15Z")
-        servers = [a1]
+        servers = empty ? [] : [a1]  // empty: 아직 확보한 서버가 없음 (데모용)
         if caughtMicro {
             servers.append(
                 CloudServer(
                     id: "ocid1.instance.preview-m1", name: "amd-micro-1", shape: SearchTarget.microShape,
-                    ocpus: 1, memory: 1, state: "RUNNING", ip: "158.180.64.11", created: nil))
+                    ocpus: 1, memory: 1, state: "RUNNING", ip: "203.0.113.57", created: nil))
         }
         let cpu: [Double] = [9, 12, 8, 14, 11, 7, 10]
         let net: [Double] = [3, 4, 2, 5, 3, 2, 4]
