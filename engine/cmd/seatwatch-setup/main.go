@@ -27,7 +27,27 @@ func main() {
 	flag.BoolVar(&o.NoNetwork, "no-network", false, "네트워크 확인·생성 안 함")
 	flag.BoolVar(&o.NoWait, "no-wait", false, "키 적용을 기다리지 않음")
 	flag.BoolVar(&o.Reset, "reset", false, "이 프로필이 이미 있어도 지우고 처음부터 (키가 안 맞을 때)")
+	deleteKey := flag.Bool("delete-key", false, "프로필의 API 키를 오라클과 이 맥에서 지운다 (러너를 모두 지울 때)")
 	flag.Parse()
+
+	if *deleteKey {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		cfg := o.Config
+		if cfg == "" {
+			cfg = os.Getenv("HOME") + "/.oci/config"
+		}
+		err := ocisetup.DeleteOwnKey(ctx, cfg, o.Profile)
+		ok, msg := err == nil, "키를 지웠어요"
+		if err != nil {
+			msg = err.Error()
+		}
+		_ = json.NewEncoder(os.Stdout).Encode(ocisetup.Event{Type: "result", OK: &ok, Msg: msg})
+		if err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 
 	if *jsonOut {
 		// 키 자리가 찼을 때: 앱이 고른 결과를 표준 입력으로 한 줄 보낸다 {"delete":["지문",…]} (빈 목록이면 취소)

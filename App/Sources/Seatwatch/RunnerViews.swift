@@ -108,6 +108,9 @@ struct RunnerPanel: View {
     @State private var selected: String = AppSettings.remoteHost  // "" = 이 맥
     @State private var runners: [RemoteRunner] = Runners.list
     @State private var pendingDelete: RemoteRunner?
+    /// 서버까지 지우는 중이거나 지운 결과 (목록 아래 한 줄)
+    @State private var purgeNote: (text: String, failed: Bool)?
+    @State private var purging = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -144,6 +147,16 @@ struct RunnerPanel: View {
             }
             .padding(.horizontal, 8).padding(.top, 12)
 
+            if purging || purgeNote != nil {
+                HStack(alignment: .top, spacing: 6) {
+                    if purging { ProgressView().controlSize(.mini).scaleEffect(0.8).frame(width: 11, height: 11) }
+                    Text(purging ? "서버에서 지우는 중…" : purgeNote?.text ?? "")
+                        .font(.system(size: 11)).foregroundStyle(purgeNote?.failed == true ? p.failText : p.secondary)
+                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                }
+                .padding(.horizontal, 16).padding(.top, 8)
+            }
+
             Divider().padding(.horizontal, 16).padding(.top, 10)
             Text("한 번에 한 러너만 요청을 보내요. 바꾸면 이전 러너를 멈추고, 다음 시도 시각에 맞춰 새 러너가 이어서 찾아요.")
                 .font(.system(size: 11)).foregroundStyle(p.secondary)
@@ -172,27 +185,54 @@ struct RunnerPanel: View {
             isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
             presenting: pendingDelete
         ) { r in
-            Button("지우기", role: .destructive) { delete(r) }
+            Button("서버에서도 지우기", role: .destructive) { delete(r, purge: true) }
+            Button("목록에서만 지우기") { delete(r, purge: false) }
             Button("취소", role: .cancel) {}
         } message: { r in
-            Text(
-                r.host == AppSettings.remoteHost
-                    ? "지금 요청을 보내는 러너예요. 지우면 이 맥에서 이어서 찾아요. 서버의 엔진은 멈추지만 서버 자체는 지워지지 않아요."
-                    : "목록에서 지우고 서버의 엔진도 꺼 둬요. 서버 자체는 지워지지 않아요.")
+            Text(deleteMessage(r))
         }
     }
 
-    private func delete(_ r: RemoteRunner) {
+    private func deleteMessage(_ r: RemoteRunner) -> String {
+        let active = r.host == AppSettings.remoteHost ? "지금 요청을 보내는 러너라, 지우면 이 맥에서 이어서 찾아요.\n\n" : ""
+        let last = runners.count == 1 ? " 마지막 러너라 오라클의 러너 전용 키도 지워요." : ""
+        return active
+            + "서버에서도 지우기: 엔진·키·기록과 자동 실행 설정까지 서버에서 지워요.\(last)\n"
+            + "목록에서만 지우기: 서버의 엔진만 꺼 둬요.\n\n서버(가상머신) 자체는 어느 쪽이든 지워지지 않아요."
+    }
+
+    private func delete(_ r: RemoteRunner, purge: Bool) {
         let wasActive = r.host == AppSettings.remoteHost
-        if wasActive {
-            engine.switchRunner(to: nil)  // 이전 러너 서비스를 멈추고 이 맥으로
-        } else {
-            // 목록에서 빠진 러너는 앱이 더 이상 멈출 수 없으니, 혹시 켜져 있거나 재부팅 때 켜지지 않게 꺼 둔다 (연결이 안 되면 그냥 넘어감)
-            Task { _ = await Runners.stopEngine(on: r) }
-        }
+        if wasActive { engine.switchRunner(to: nil) }  // 이전 러너 서비스를 멈추고 이 맥으로
         Runners.remove(r)
         runners = Runners.list
         if selected == r.host { selected = "" }
+        let lastRunner = runners.isEmpty
+        purgeNote = nil
+        if purge { purging = true }
+        Task {
+            guard purge else {
+                // 목록에서 빠진 러너는 앱이 더 이상 멈출 수 없으니, 혹시 켜져 있거나 재부팅 때 켜지지 않게 꺼 둔다 (연결이 안 되면 그냥 넘어감)
+                if !wasActive { _ = await Runners.stopEngine(on: r) }
+                return
+            }
+            let serverOK = await Runners.purgeServer(r)
+            let keyOK = lastRunner ? await Runners.deleteRunnerKey() : true
+            purging = false
+            let host = AddRunnerPanel.hostOnly(r.host)
+            switch (serverOK, keyOK) {
+            case (true, true):
+                purgeNote = ("\(host) 에서 지웠어요" + (lastRunner ? " · 러너 전용 키도 지웠어요" : ""), false)
+            case (false, _):
+                purgeNote = (
+                    "\(host) 에 접속하지 못해 서버에서 지우지 못했어요. 그 서버에서 직접 지워 주세요: "
+                        + "sudo systemctl disable --now seatwatch && sudo rm -f /etc/systemd/system/seatwatch.service /etc/logrotate.d/seatwatch && rm -rf ~/seatwatch",
+                    true
+                )
+            case (true, false):
+                purgeNote = ("\(host) 에서 지웠어요. 러너 전용 키는 지우지 못했어요 (오라클 콘솔 > 사용자 seatwatch-runner > API 키)", true)
+            }
+        }
     }
 
     /// 러너 줄 아래 글자: 주소 · 엔진 상태 (시안 7c). 확인한 적 없는 러너는 주소만
