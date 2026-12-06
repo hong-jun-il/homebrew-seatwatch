@@ -506,7 +506,7 @@ struct AddRunnerPanel: View {
         if !runnerKey.isReady || runnerKey.phase != .idle {
             section("0 · 러너 전용 키 만들기 (처음 한 번)") {
                 if runnerKey.phase == .idle {
-                    Text("서버에는 내 키 대신 \"서버 만들기만 되는\" 키를 올려요. 서버가 털려도 계정의 다른 것은 건드릴 수 없어요. 오라클 계정에 seatwatch-runner 사용자와 그룹·정책이 만들어져요.")
+                    Text("서버 만들기만 가능한 러너용 키를 따로 만들어요.")
                         .font(.system(size: 11)).foregroundStyle(p.secondary).fixedSize(horizontal: false, vertical: true)
                     if OracleSetup.isConfigured {
                         Button {
