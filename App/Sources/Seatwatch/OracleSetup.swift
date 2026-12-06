@@ -61,7 +61,8 @@ final class OracleSetup {
     private var buffer = Data()
 
     /// 앱 설정의 CLI 프로필이 ~/.oci/config 에 있는지 (있으면 연결된 것으로 본다)
-    static var isConfigured: Bool { shared.isReady }
+    /// 이미 있던 설정 파일을 골랐을 땐 확인 화면(5c)을 통과해야 연결된 것으로 본다.
+    static var isConfigured: Bool { shared.isReady && AppSettings.accountVerified }
 
     static func hasProfile(_ profile: String) -> Bool {
         let path = NSHomeDirectory() + "/.oci/config"

@@ -9,7 +9,7 @@ struct PopoverView: View {
     enum Screen: Equatable {
         case main, settings, runners, addRunner
         case editRunner(RemoteRunner)
-        case oracleConnect
+        case oracleConnect, oracleVerify
         case monitor(String)
     }
     @State private var screen: Screen
@@ -39,7 +39,10 @@ struct PopoverView: View {
                     .id(r.host)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             case .oracleConnect:
-                OracleConnectPanel(p: p) { screen = .main }
+                OracleConnectPanel(p: p, onBack: { screen = .main }, onConnected: { screen = .oracleVerify })
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            case .oracleVerify:
+                OracleVerifyPanel(p: p, onBack: { screen = .oracleConnect }, onDone: { screen = .main })
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             case .monitor(let id):
                 // 서버 지키기 (시안 8a): 목록에서 잡은 서버를 누르면
@@ -47,15 +50,23 @@ struct PopoverView: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             case .main:
                 VStack(alignment: .leading, spacing: 0) {
-                    Header(p: p)
-                    if engine.phase == .success, let info = engine.instance {
+                    if needsAccount {
+                        // 계정 연결 전 (시안 5a): 찾기를 시작할 수 없다
+                        Header(p: p, beforeAccount: true)
+                        OnboardingWelcome(p: p) { screen = .oracleConnect }
+                    } else if engine.phase == .success, let info = engine.instance {
+                        Header(p: p)
                         RunnerCard(p: p) { screen = .runners }
                         SuccessBody(p: p, info: info)
+                    } else if showConnected {
+                        // 연결 직후 (시안 5d): 찾기를 누를 때까지 안내 배너와 목록만
+                        Header(p: p)
+                        ConnectedBody(
+                            p: p, onSettings: { screen = .settings }, onOpenServer: { screen = .monitor($0.id) })
                     } else {
+                        Header(p: p)
                         if engine.isRemote && engine.remoteDownSince != nil {
                             DisconnectedBanner(p: p)
-                        } else if !engine.isRemote && !OracleSetup.isConfigured {
-                            ConnectOracleCard(p: p) { screen = .oracleConnect }
                         } else {
                             RunnerCard(p: p) { screen = .runners }
                         }
@@ -66,9 +77,18 @@ struct PopoverView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: screen)
+        .onChange(of: engine.isLive) { _, live in
+            if live { AppSettings.showConnectedBanner = false }  // 찾기를 시작하면 5d 안내를 내린다
+        }
         .frame(width: 320)
         .foregroundStyle(p.text)
     }
+}
+
+extension PopoverView {
+    /// 이 맥에서 찾는데 계정이 아직 연결되지 않았는지 (원격 러너는 러너 쪽 키를 쓴다)
+    private var needsAccount: Bool { !engine.isRemote && AppSettings.remoteHost.isEmpty && !OracleSetup.isConfigured }
+    private var showConnected: Bool { AppSettings.showConnectedBanner && !engine.isLive && !engine.isRemote }
 }
 
 // MARK: - 설정 (팝오버 안)
@@ -111,6 +131,8 @@ private struct SettingsPanel: View {
 
 private struct Header: View {
     let p: Palette
+    /// 계정 연결 전 (시안 5a): 부제는 "계정 연결 전", 상태 표시는 없음
+    var beforeAccount = false
     @Environment(EngineController.self) private var engine
 
     var body: some View {
@@ -122,25 +144,30 @@ private struct Header: View {
                     .help(StatsReporter.shared.detail(for: engine.config.region) ?? "")
             }
             Spacer(minLength: 0)
-            HStack(spacing: 6) {
-                if disconnected {
-                    Circle().strokeBorder(p.dotStopped, lineWidth: 1.5).frame(width: 7, height: 7)
-                } else {
-                    PulseDot(color: p.dot(for: engine.phase), live: engine.isLive, size: 7)
-                }
-                Text(statusLabel).font(.system(size: 11.5, weight: .semibold))
-            }
-            .padding(.horizontal, 9).padding(.vertical, 3)
-            .background(engine.phase == .success ? p.successBG : p.pillBG, in: Capsule())
-            .foregroundStyle(engine.phase == .success ? p.successText : p.text)
+            if !beforeAccount { statusPill }
         }
         .padding(.horizontal, 16).padding(.top, 14)
+    }
+
+    private var statusPill: some View {
+        HStack(spacing: 6) {
+            if disconnected {
+                Circle().strokeBorder(p.dotStopped, lineWidth: 1.5).frame(width: 7, height: 7)
+            } else {
+                PulseDot(color: p.dot(for: engine.phase), live: engine.isLive, size: 7)
+            }
+            Text(statusLabel).font(.system(size: 11.5, weight: .semibold))
+        }
+        .padding(.horizontal, 9).padding(.vertical, 3)
+        .background(engine.phase == .success ? p.successBG : p.pillBG, in: Capsule())
+        .foregroundStyle(engine.phase == .success ? p.successText : p.text)
     }
 
     private var disconnected: Bool { engine.isRemote && engine.remoteDownSince != nil && engine.phase != .success }
 
     /// "싱가포르 2 · AD-1 · GCP 러너 · 12명 찾는 중" (사용자 수는 익명 통계를 켰을 때만)
     private var subtitle: String {
+        if beforeAccount { return "계정 연결 전" }
         var parts = [Fmt.location(engine.config)]
         if engine.isRemote { parts.append(Runners.active?.name ?? "원격 러너") }
         if let count = StatsReporter.shared.label(for: engine.config.region) { parts.append(count) }
