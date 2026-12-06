@@ -92,7 +92,7 @@ struct ServerListSection: View {
     }
 }
 
-private struct ServerRow: View {
+struct ServerRow: View {
     let p: Palette
     let slot: Fleet.Slot
     let canSearch: Bool

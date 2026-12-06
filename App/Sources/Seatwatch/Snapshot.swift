@@ -100,6 +100,27 @@ enum Snapshot {
         writeHosted(PopoverView().environment(engine), dark: false, to: "\(dir)/servers-split-light.png")
         engine.previewTarget(.arm)
         engine.loadPreview("running")
+        // 처음 실행 · 계정 연결 (시안 5a~5d)
+        let verified = AppSettings.defaults.object(forKey: "accountVerified")
+        AppSettings.accountVerified = false
+        engine.loadPreview("idle")
+        for dark in [false, true] {
+            writeHosted(PopoverView().environment(engine), dark: dark, to: "\(dir)/onboard-5a-\(dark ? "dark" : "light").png")
+            writeHosted(
+                PopoverView(start: .oracleConnect).environment(engine), dark: dark,
+                to: "\(dir)/onboard-5b-\(dark ? "dark" : "light").png")
+        }
+        AppSettings.accountVerified = true
+        fleet.loadPreview()
+        for (name, done) in [("onboard-5c-checking", 2), ("onboard-5c-done", 4)] {
+            writeHosted(
+                OracleVerifyPanel(p: Palette(.light), onBack: {}, onDone: {}, previewDone: done).frame(width: 320)
+                    .environment(engine), dark: false, to: "\(dir)/\(name)-light.png")
+        }
+        AppSettings.showConnectedBanner = true
+        writeHosted(PopoverView().environment(engine), dark: false, to: "\(dir)/onboard-5d-light.png")
+        AppSettings.showConnectedBanner = false
+        AppSettings.defaults.set(verified, forKey: "accountVerified")
         writeMenuBarIcons(to: "\(dir)/menubar-icons.png")
         print("snapshots written to \(dir)")
     }
