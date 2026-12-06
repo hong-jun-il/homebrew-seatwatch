@@ -5,30 +5,60 @@ import SwiftUI
 struct PopoverView: View {
     @Environment(EngineController.self) private var engine
     @Environment(\.colorScheme) private var scheme
-    /// 설정은 새 창 대신 팝오버 안에서 화면을 바꿔 보여 준다
-    @State private var showingSettings: Bool
+    /// 설정·러너 화면은 새 창 대신 팝오버 안에서 화면을 바꿔 보여 준다
+    enum Screen: Equatable { case main, settings, runners, addRunner, editRunner(RemoteRunner), oracleConnect, monitor(String) }
+    @State private var screen: Screen
 
-    init(startInSettings: Bool = false) { _showingSettings = State(initialValue: startInSettings) }
+    init(startInSettings: Bool = false, start: Screen? = nil) {
+        _screen = State(initialValue: start ?? (startInSettings ? .settings : .main))
+    }
 
     var body: some View {
         let p = Palette(scheme)
         ZStack {
-            if showingSettings {
-                SettingsPanel(p: p) { showingSettings = false }
+            switch screen {
+            case .settings:
+                SettingsPanel(p: p, onBack: { screen = .main }, onConnectOracle: { screen = .oracleConnect })
                     .transition(.move(edge: .trailing).combined(with: .opacity))
-            } else {
+            case .runners:
+                RunnerPanel(p: p, onBack: { screen = .main }, onAdd: { screen = .addRunner },
+                            onEdit: { screen = .editRunner($0) })
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            case .addRunner:
+                AddRunnerPanel(p: p, onBack: { screen = .runners }, onAdded: { screen = .runners })
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            case .editRunner(let r):
+                AddRunnerPanel(p: p, editing: r, onBack: { screen = .runners }, onAdded: { screen = .runners })
+                    .id(r.host)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            case .oracleConnect:
+                OracleConnectPanel(p: p) { screen = .main }
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            case .monitor(let id):
+                // 서버 지키기 (시안 8a): 목록에서 잡은 서버를 누르면
+                ServerMonitorPanel(p: p, serverID: id, onBack: { screen = .main }, onSettings: { screen = .settings })
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            case .main:
                 VStack(alignment: .leading, spacing: 0) {
                     Header(p: p)
                     if engine.phase == .success, let info = engine.instance {
+                        RunnerCard(p: p) { screen = .runners }
                         SuccessBody(p: p, info: info)
                     } else {
-                        RunningBody(p: p) { showingSettings = true }
+                        if engine.isRemote && engine.remoteDownSince != nil {
+                            DisconnectedBanner(p: p)
+                        } else if !engine.isRemote && !OracleSetup.isConfigured {
+                            ConnectOracleCard(p: p) { screen = .oracleConnect }
+                        } else {
+                            RunnerCard(p: p) { screen = .runners }
+                        }
+                        RunningBody(p: p, onSettings: { screen = .settings }, onOpenServer: { screen = .monitor($0.id) })
                     }
                 }
                 .transition(.move(edge: .leading).combined(with: .opacity))
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: showingSettings)
+        .animation(.easeInOut(duration: 0.2), value: screen)
         .frame(width: 320)
         .foregroundStyle(p.text)
     }
@@ -39,6 +69,7 @@ struct PopoverView: View {
 private struct SettingsPanel: View {
     let p: Palette
     let onBack: () -> Void
+    var onConnectOracle: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 0) {
@@ -60,7 +91,7 @@ private struct SettingsPanel: View {
             }
             .padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 4)
 
-            SettingsView()
+            SettingsView(onConnectOracle: onConnectOracle)
                 .frame(height: 480)
         }
     }
@@ -76,12 +107,16 @@ private struct Header: View {
         HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
                 Text("Seatwatch").font(.system(size: 13, weight: .bold)).kerning(-0.13)
-                Text(Fmt.location(engine.config) + (engine.isRemote ? " · 클라우드" : ""))
+                Text(Fmt.location(engine.config) + (engine.isRemote ? " · \(Runners.active?.name ?? "원격 러너")" : ""))
                     .font(.system(size: 11)).foregroundStyle(p.secondary)
             }
             Spacer(minLength: 0)
             HStack(spacing: 6) {
-                PulseDot(color: p.dot(for: engine.phase), live: engine.isLive, size: 7)
+                if disconnected {
+                    Circle().strokeBorder(p.dotStopped, lineWidth: 1.5).frame(width: 7, height: 7)
+                } else {
+                    PulseDot(color: p.dot(for: engine.phase), live: engine.isLive, size: 7)
+                }
                 Text(statusLabel).font(.system(size: 11.5, weight: .semibold))
             }
             .padding(.horizontal, 9).padding(.vertical, 3)
@@ -91,7 +126,10 @@ private struct Header: View {
         .padding(.horizontal, 16).padding(.top, 14)
     }
 
+    private var disconnected: Bool { engine.isRemote && engine.remoteDownSince != nil && engine.phase != .success }
+
     private var statusLabel: String {
+        if disconnected { return "연결 끊김" }
         switch engine.phase {
         case .idle: return "대기"
         case .preparing: return "준비 중"
@@ -108,11 +146,12 @@ private struct Header: View {
 private struct RunningBody: View {
     let p: Palette
     var onSettings: () -> Void = {}
+    var onOpenServer: (CloudServer) -> Void = { _ in }
     @Environment(EngineController.self) private var engine
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if case .failed(let message) = engine.phase {
+            if !down, case .failed(let message) = engine.phase {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("찾기를 멈췄어요").font(.system(size: 12, weight: .semibold))
                     Text(message).font(.system(size: 11)).opacity(0.9).lineLimit(4).textSelection(.enabled)
@@ -124,6 +163,7 @@ private struct RunningBody: View {
                 .padding(.horizontal, 12).padding(.top, 12)
             }
 
+            Group {
             VStack(alignment: .leading, spacing: 6) {
                 Text(Fmt.clock(engine.elapsed))
                     .font(.system(size: 46, weight: .thin)).monospacedDigit().kerning(-0.9)
@@ -151,6 +191,9 @@ private struct RunningBody: View {
             }
             .padding(.horizontal, 16).padding(.top, 10)
 
+            // 서버 목록 (시안 2a): 잡은 서버·찾는 중·빈 자리
+            ServerListSection(p: p, onOpen: onOpenServer)
+
             VStack(spacing: 0) {
                 if engine.logs.isEmpty {
                     Text(engine.phase == .preparing ? "오라클 설정을 확인하고 있어요…" : "아직 시도 기록이 없어요")
@@ -164,20 +207,49 @@ private struct RunningBody: View {
             .padding(4)
             .background(p.logBG, in: RoundedRectangle(cornerRadius: 10))
             .padding(.horizontal, 8).padding(.top, 14)
+            }
+            .opacity(down ? 0.45 : 1) // 끊긴 동안은 마지막으로 확인한 수치를 흐리게 (시안 7c)
 
+            if down {
+                VStack(spacing: 6) {
+                    Button(action: engine.reconnectNow) {
+                        Text("다시 연결").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(FillButtonStyle(bg: p.primaryBG, fg: p.primaryText, hover: p.primaryBG.opacity(0.88), padV: 8))
+                    Button { engine.switchRunner(to: nil) } label: {
+                        Text("이 맥에서 이어서 찾기").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(FillButtonStyle(bg: p.toggleBG, fg: p.text, hover: p.toggleBG.opacity(1.7), padV: 8))
+                }
+                .padding(.horizontal, 12).padding(.top, 18).padding(.bottom, 12)
+            } else {
             HStack(spacing: 8) {
                 Button(action: engine.toggle) {
-                    Text(toggleLabel).font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity)
+                    // 누른 즉시 로딩: 실제로 멈추거나 시작될 때까지 돈다
+                    ZStack {
+                        // 글자 자리는 그대로 두고(버튼 높이 유지) 기다리는 동안엔 스피너만
+                        Text(toggleLabel).font(.system(size: 12, weight: .semibold))
+                            .opacity(engine.toggleWait == nil ? 1 : 0)
+                        if engine.toggleWait != nil {
+                            ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(FillButtonStyle(bg: p.toggleBG, fg: p.text, hover: p.toggleBG.opacity(1.7)))
+                .disabled(engine.toggleWait != nil)
                 GhostButton(p: p, title: "설정", action: onSettings)
                 GhostButton(p: p, title: "종료") { quitApp() }
             }
             .padding(12)
+            }
         }
     }
 
+    private var down: Bool { engine.isRemote && engine.remoteDownSince != nil }
+
     private var startCaption: String {
+        if down, let t = engine.remoteDownSince { return "마지막으로 확인한 실행 시간 · \(Fmt.hm(t))" }
         guard let s = engine.firstStart else { return "실행 시간" }
         return "실행 시간 · \(Fmt.hm(s)) 시작"
     }
@@ -288,6 +360,8 @@ private struct SuccessBody: View {
                     Text("콘솔에서 보기").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(FillButtonStyle(bg: p.primaryBG, fg: p.primaryText, hover: p.primaryBG.opacity(0.88)))
+                // 확보한 서버는 목록의 "잡음"으로 넘기고, 다른 빈 자리를 찾으러 메인 화면으로 (시안 3a)
+                GhostButton(p: p, title: "다시 찾기") { engine.acknowledgeSuccess() }
                 GhostButton(p: p, title: "종료") { quitApp() }
             }
             .padding(.horizontal, 12).padding(.top, 14).padding(.bottom, 12)
@@ -367,13 +441,15 @@ private struct HoverBox<Content: View>: View {
     let normal: Color
     let hover: Color
     @ViewBuilder let content: Content
+    @Environment(\.isEnabled) private var isEnabled
     @State private var hovering = false
 
     var body: some View {
         content
-            .background(hovering ? hover : normal, in: RoundedRectangle(cornerRadius: radius))
+            .background(hovering && isEnabled ? hover : normal, in: RoundedRectangle(cornerRadius: radius))
             .contentShape(RoundedRectangle(cornerRadius: radius))
             .onHover { hovering = $0 }
+            .pointerCursor() // 누를 수 있는 버튼에만 손가락 커서 (Cursor.swift)
     }
 }
 

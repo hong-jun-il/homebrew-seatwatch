@@ -4,3 +4,4 @@ build/
 engine/seatwatch-engine
 *.pem
 *.log
+engine/engine

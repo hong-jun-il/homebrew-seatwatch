@@ -53,7 +53,43 @@ enum Phase: Equatable {
 final class EngineController {
     static let shared = EngineController()
 
-    var phase: Phase = .idle
+    var phase: Phase = .idle {
+        didSet { settleToggle() }
+    }
+
+    /// 일시정지·다시 시작을 누른 뒤 실제로 바뀔 때까지 (버튼에 로딩 표시)
+    enum ToggleWait: Equatable { case pausing, resuming }
+    private(set) var toggleWait: ToggleWait?
+    private var toggleTimeout: DispatchWorkItem?
+
+    /// 기다리던 상태에 닿으면 로딩을 끈다. 시작은 엔진이 설정을 읽고 첫 대기에 들어가야(running) 끝난 것으로 본다.
+    private func settleToggle() {
+        guard let w = toggleWait else { return }
+        let done: Bool
+        switch (w, phase) {
+        case (.pausing, .paused), (.pausing, .idle), (.pausing, .failed), (.pausing, .success),
+             (.resuming, .running), (.resuming, .failed), (.resuming, .success):
+            done = true
+        default:
+            done = false
+        }
+        if done { endToggleWait() }
+    }
+
+    private func beginToggleWait(_ w: ToggleWait) {
+        toggleWait = w
+        toggleTimeout?.cancel()
+        // 원격 러너가 응답하지 않아도 버튼이 영영 잠기지 않게 30초 뒤에는 푼다
+        let work = DispatchWorkItem { MainActor.assumeIsolated { EngineController.shared.endToggleWait() } }
+        toggleTimeout = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: work)
+    }
+
+    private func endToggleWait() {
+        toggleWait = nil
+        toggleTimeout?.cancel()
+        toggleTimeout = nil
+    }
     var config = EngineConfig()
     var attempts = 0
     var logs: [LogEntry] = []
@@ -63,6 +99,13 @@ final class EngineController {
     var nextAt: Date?
     var waitSeconds = 60
     var successAttempt = 0
+    /// 지금 찾는 대상 (메인 화면 서버 목록의 "찾기"로 바꾼다, 시안 2a)
+    private(set) var target = SearchTarget.saved
+    /// "다시 찾기"로 넘긴 확보 결과. 원격 이벤트를 처음부터 다시 읽어도 이 서버의 성공 화면은 다시 띄우지 않는다.
+    private var ackedSuccessID: String {
+        get { UserDefaults.standard.string(forKey: "ackedSuccessID") ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: "ackedSuccessID") }
+    }
     /// 메뉴 막대 구름 아이콘 상태. 12단계 중 단계가 바뀔 때만 값이 바뀌어 아이콘을 다시 그린다.
     private(set) var menuIcon: MenuBarIcon.Kind = .searching(step: 0)
     private var lastRunStep = 0
@@ -102,7 +145,9 @@ final class EngineController {
     // MARK: 파생 값
 
     var elapsed: TimeInterval {
-        accumulated + (runStart.map { now.timeIntervalSince($0) } ?? 0)
+        // 원격 러너와 끊긴 동안에는 마지막으로 확인한 시각에서 멈춰 보여 준다 (시안 7c)
+        let end = (isRemote ? remoteDownSince : nil) ?? now
+        return accumulated + (runStart.map { max(0, end.timeIntervalSince($0)) } ?? 0)
     }
 
     var isLive: Bool { phase == .running || phase == .preparing }
@@ -122,6 +167,11 @@ final class EngineController {
     /// 원격 러너 모드: 엔진은 클라우드의 systemd 서비스로 돌고, 앱은 SSH 로 이벤트 파일을 따라 읽는다.
     private(set) var isRemote = false
     private var reconnect: DispatchWorkItem?
+    /// 원격 러너와 SSH 가 끊긴 시각 (시안 7c). 다시 이벤트가 들어오면 nil.
+    private(set) var remoteDownSince: Date?
+    /// 다시 연결하면 이벤트 파일을 처음부터 다시 읽으므로, 첫 줄이 들어올 때 수치를 비운다.
+    /// (연결이 끊긴 동안에는 마지막 수치를 흐리게 그대로 보여 준다)
+    private var resetOnFirstLine = false
 
     func start() {
         isRemote = !AppSettings.remoteHost.isEmpty
@@ -153,6 +203,7 @@ final class EngineController {
         env["SEATWATCH_PARENT_CHECK"] = "1"
         env["SUPPRESS_LABEL_WARNING"] = "True"
         env.merge(AppSettings.engineEnvironment) { _, new in new }
+        env.merge(target.environment) { _, new in new } // ARM / AMD Micro
         p.environment = env
         attach(p)
     }
@@ -165,15 +216,8 @@ final class EngineController {
         lastError = nil
         stderrTail = []
         lineBuffer = Data()
-        attempts = 0
-        logs = []
-        instance = nil
-        nextAt = nil
-        firstStart = nil
-        runStart = nil
-        accumulated = 0
-        successAttempt = 0
-        phase = .preparing
+        resetOnFirstLine = true
+        if remoteDownSince == nil && attempts == 0 { phase = .preparing }
 
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
@@ -186,6 +230,52 @@ final class EngineController {
          "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
          "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3",
          AppSettings.remoteHost]
+    }
+
+    /// 지금 바로 다시 연결 (시안 7c "다시 연결")
+    func reconnectNow() {
+        guard isRemote else { return }
+        reconnect?.cancel()
+        process?.terminate()
+        process = nil
+        stopping = false
+        connectRemote()
+    }
+
+    /// 요청을 보내는 러너를 바꾼다 (시안 7a). 한 번에 한 러너만 요청하도록 이전 러너를 먼저 멈추고,
+    /// 이전 러너가 잡아 둔 다음 시도 시각까지 기다렸다가 새 러너를 시작한다 (바로 보내면 429).
+    func switchRunner(to runner: RemoteRunner?) {
+        let newHost = runner?.host ?? ""
+        let sameRunner = newHost == AppSettings.remoteHost
+        if sameRunner && (process != nil || pendingRestart != nil) { return }
+        let resumeAt = max(Date(), nextAt ?? Date())
+
+        if isRemote && !sameRunner { remoteRun("sudo systemctl stop seatwatch") } // 이전 원격 러너 멈춤
+        pendingRestart?.cancel()
+        reconnect?.cancel()
+        stopping = true
+        process?.terminate()
+        process = nil
+        remoteDownSince = nil
+
+        Runners.setActive(runner)
+        if phase != .success {
+            phase = .running
+            nextAt = resumeAt // 기다리는 동안 "다음 시도" 카운트다운이 보이게
+        }
+        let work = DispatchWorkItem {
+            MainActor.assumeIsolated {
+                let e = EngineController.shared
+                e.pendingRestart = nil
+                if !AppSettings.remoteHost.isEmpty {
+                    e.remoteRun("sudo systemctl start seatwatch") // 멈춰 있던 원격 엔진을 켠다
+                }
+                e.start()
+            }
+        }
+        pendingRestart = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, resumeAt.timeIntervalSinceNow), execute: work)
+        refreshIcon()
     }
 
     /// 러너에서 명령 하나 실행 (서비스 시작/중지)
@@ -250,6 +340,11 @@ final class EngineController {
     /// 지금 상태로 메뉴 막대 아이콘을 정한다. 같은 단계면 값을 건드리지 않아 다시 그리지 않는다.
     func refreshIcon() {
         let kind: MenuBarIcon.Kind
+        if isRemote, remoteDownSince != nil, phase != .success {
+            // 원격 러너와 연결이 끊김: 점선 구름 (시안 7c)
+            if menuIcon != .disconnected { menuIcon = .disconnected }
+            return
+        }
         switch phase {
         case .success:
             kind = .secured
@@ -295,13 +390,65 @@ final class EngineController {
     }
 
     func toggle() {
-        if isLive { pause(); return }
+        guard toggleWait == nil else { return } // 앞서 누른 게 아직 반영 중
+        if isLive {
+            beginToggleWait(.pausing)
+            pause()
+            settleToggle() // 로컬은 바로 멈춘다
+            return
+        }
+        beginToggleWait(.resuming)
         if isRemote {
             if process == nil { connectRemote() }
             remoteRun("sudo systemctl start seatwatch")
             return
         }
         start()
+    }
+
+    /// 서버 목록의 빈 자리에서 "찾기" (시안 2a). 한 번에 한 자리만 찾으므로, 찾는 중이 아닐 때만 부른다.
+    /// 로컬은 엔진을 새 대상으로 띄우고, 원격은 러너의 seatwatch.env 를 고쳐 서비스를 다시 시작한다.
+    func search(_ t: SearchTarget) {
+        guard !isLive, pendingRestart == nil else { return }
+        target = t
+        t.save()
+        resetRun()
+        if isRemote {
+            phase = .preparing
+            let sets = t.environment.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
+            // 줄이 있으면 바꾸고 없으면 붙인다. 엔진은 시작할 때 직전 시도 시각을 보고 간격을 지켜 준다.
+            let edit = sets.map { kv in
+                let k = kv.split(separator: "=")[0]
+                return "(grep -q '^\(k)=' $f && sed -i 's|^\(k)=.*|\(kv)|' $f || echo '\(kv)' >> $f)"
+            }.joined(separator: " && ")
+            remoteRun("f=~/seatwatch/seatwatch.env && \(edit) && sudo systemctl restart seatwatch")
+            if process == nil { connectRemote() }
+        } else {
+            phase = .idle
+            start()
+        }
+        refreshIcon()
+    }
+
+    /// 성공 화면(3a)의 "다시 찾기": 확보한 서버는 목록의 "잡음"으로 넘기고 메인 화면으로 돌아간다.
+    func acknowledgeSuccess() {
+        if let id = instance?.id { ackedSuccessID = id }
+        resetRun()
+        phase = .idle
+        refreshIcon()
+        Fleet.shared.refresh()
+    }
+
+    /// 한 번의 찾기(실행) 수치를 비운다
+    private func resetRun() {
+        attempts = 0
+        logs = []
+        instance = nil
+        nextAt = nil
+        firstStart = nil
+        runStart = nil
+        accumulated = 0
+        successAttempt = 0
     }
 
     /// 앱 종료: 로컬 엔진은 같이 끄고, 원격 러너는 그대로 둔다 (SSH 연결만 끊는다).
@@ -316,6 +463,21 @@ final class EngineController {
     // MARK: 엔진 이벤트
 
     private func consume(_ data: Data) {
+        if isRemote {
+            remoteDownSince = nil
+            if resetOnFirstLine {
+                resetOnFirstLine = false
+                attempts = 0
+                logs = []
+                instance = nil
+                nextAt = nil
+                firstStart = nil
+                runStart = nil
+                accumulated = 0
+                successAttempt = 0
+                phase = .preparing
+            }
+        }
         lineBuffer.append(data)
         while let nl = lineBuffer.firstIndex(of: 0x0A) {
             let line = lineBuffer[lineBuffer.startIndex..<nl]
@@ -339,6 +501,8 @@ final class EngineController {
             config.name = e["name"] as? String ?? ""
             config.interval = e["interval"] as? Int ?? config.interval
             if isRemote {
+                // 확보(또는 "다시 찾기") 뒤에 온 config 는 새 찾기의 시작: 수치를 새로 센다
+                if phase == .success || phase == .idle { resetRun() }
                 // 원격은 이벤트 시각으로 시계를 맞춘다 (다시 연결해서 처음부터 읽어도 같은 결과)
                 if firstStart == nil { firstStart = ts }
                 if runStart == nil { runStart = ts }
@@ -374,11 +538,18 @@ final class EngineController {
             if let c = e["created"] as? String { info.createdAt = Self.parseISO(c) }
             // 원격 엔진이 알려 주는 키 경로는 러너 안의 경로라, 맥의 키로 바꿔 보여 준다
             if isRemote { info.keyPath = AppSettings.remoteKey }
-            instance = info
-            successAttempt = attempts
             stopClock(at: isRemote ? ts : Date())
             nextAt = nil
-            phase = .success
+            if !info.id.isEmpty && info.id == ackedSuccessID {
+                // 이미 "다시 찾기"로 넘긴 서버: 성공 화면 대신 목록으로
+                resetRun()
+                phase = .idle
+            } else {
+                instance = info
+                successAttempt = attempts
+                phase = .success
+            }
+            Fleet.shared.refresh()
         case "error":
             lastError = e["msg"] as? String
             if isRemote, phase != .success, let msg = lastError {
@@ -400,9 +571,10 @@ final class EngineController {
         process = nil
         if isRemote {
             if stopping { return }
-            // SSH 가 끊겼다: 잠시 뒤 다시 연결 (맥이 잠들었다 깨는 경우 등)
-            let reason = stderrTail.last ?? "연결이 끊겼어요"
-            phase = .failed("러너에 연결하지 못했어요: \(reason). 15초 뒤 다시 연결해요")
+            // SSH 가 끊겼다 (시안 7c): 마지막 수치는 흐리게 남기고, 15초마다 다시 연결해 본다.
+            // 러너는 서버에서 계속 돌고 있을 수 있어서 "멈춤"으로 바꾸지 않는다.
+            if remoteDownSince == nil { remoteDownSince = Date() }
+            refreshIcon()
             let work = DispatchWorkItem { MainActor.assumeIsolated { EngineController.shared.connectRemote() } }
             reconnect = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: work)
@@ -432,6 +604,9 @@ final class EngineController {
 
     // MARK: 미리보기 (스냅샷 확인용 가짜 상태)
 
+    /// 스냅샷용: 저장하지 않고 찾는 대상만 바꾼다
+    func previewTarget(_ t: SearchTarget) { target = t }
+
     func loadPreview(_ kind: String) {
         shutdown()
         config = EngineConfig(region: "ap-singapore-2", ad: "iZiP:AP-SINGAPORE-2-AD-1", shape: "VM.Standard.A1.Flex",
@@ -452,6 +627,8 @@ final class EngineController {
         ]
         instance = nil
         nextAt = nil
+        isRemote = false
+        remoteDownSince = nil
         switch kind {
         case "success":
             logs.insert(LogEntry(time: base, code: "200", msg: "인스턴스 생성 중"), at: 0)
@@ -462,6 +639,10 @@ final class EngineController {
             phase = .success
         case "failed":
             phase = .failed("인증 실패. API 키 설정(~/.oci/config [seatwatch])과 콘솔에 등록한 공개키를 확인하세요")
+        case "disconnected":
+            isRemote = true
+            remoteDownSince = base.addingTimeInterval(-180)
+            phase = .running
         case "preparing":
             logs = []
             attempts = 0

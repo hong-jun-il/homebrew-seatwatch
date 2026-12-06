@@ -38,6 +38,16 @@ struct Palette {
                              Color(red: 230/255, green: 100/255, blue: 80/255).opacity(0.18)) }
     var failText: Color { pick(.hex(0x8F3329), .hex(0xF2A397)) }
 
+    // 경고(주황) 카드: 원격 러너 연결 끊김 (시안 7c)
+    var warnBG: Color { pick(Color(red: 220/255, green: 150/255, blue: 40/255).opacity(0.14),
+                             Color(red: 220/255, green: 150/255, blue: 40/255).opacity(0.18)) }
+    var warnText: Color { pick(.hex(0x6E4810), .hex(0xF0C674)) }
+    /// 강조 글자(러너 카드 "변경 ›", "+ 원격 러너 추가")
+    var accent: Color { pick(.hex(0x2F7A6A), .hex(0x5CC4A8)) }
+    var rowSelectedBG: Color { pick(.white.opacity(0.55), .white.opacity(0.08)) }
+    var fieldBG: Color { pick(.white.opacity(0.7), .white.opacity(0.06)) }
+    var hairline: Color { pick(.black.opacity(0.12), .white.opacity(0.12)) }
+
     /// 로그 상태 코드 뱃지 색 (글자, 배경)
     func code(_ code: String) -> (Color, Color) {
         switch code {

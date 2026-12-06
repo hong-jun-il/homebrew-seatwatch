@@ -25,6 +25,63 @@ enum Snapshot {
             writeHosted(PopoverView(startInSettings: true).environment(engine),
                         dark: dark, to: "\(dir)/settings-\(dark ? "dark" : "light").png")
         }
+        // 러너 화면 (시안 7a·7b·7c)
+        engine.loadPreview("running")
+        for (name, screen) in [("runners", PopoverView.Screen.runners), ("add-runner", .addRunner), ("runner-card", .main), ("edit-runner", .editRunner(RemoteRunner(name: "GCP 러너", host: "ubuntu@198.51.100.7", key: NSHomeDirectory() + "/.ssh/oci_ed25519")))] {
+            writeHosted(PopoverView(start: screen).environment(engine), dark: false, to: "\(dir)/\(name)-light.png")
+        }
+        // 오라클 연결 마법사: 시작 / 진행 중 / 실패
+        let setup = OracleSetup.shared
+        setup.phase = .idle
+        writeHosted(PopoverView(start: .oracleConnect).environment(engine), dark: false, to: "\(dir)/oracle-intro-light.png")
+        setup.phase = .running
+        setup.steps = [.login: .init(state: .done, msg: "로그인했어요"), .region: .init(state: .done, msg: "홈 리전 ap-chuncheon-1"),
+                       .key: .init(state: .done, msg: "API 키를 등록했어요 (지문 3f:12:8b:c4…)"), .profile: .init(state: .done, msg: "~/.oci/config 에 [seatwatch] 프로필을 만들었어요"),
+                       .network: .init(state: .done, msg: "네트워크를 만들었어요 (VCN·공인 서브넷, 무료)"), .verify: .init(state: .running, msg: "키가 적용되기를 기다리고 있어요 (보통 1~10분)")]
+        writeHosted(PopoverView(start: .oracleConnect).environment(engine), dark: false, to: "\(dir)/oracle-progress-light.png")
+        setup.steps = [.login: .init(state: .done, msg: "로그인했어요"), .region: .init(state: .error, msg: "이 계정의 홈 리전은 ap-singapore-2 이에요. 무료 서버는 홈 리전에서만 만들 수 있으니 리전을 바꿔서 다시 시도하세요")]
+        setup.phase = .finished(ok: false, msg: "이 계정의 홈 리전은 ap-singapore-2 이에요. 무료 서버는 홈 리전에서만 만들 수 있으니 리전을 바꿔서 다시 시도하세요")
+        writeHosted(PopoverView(start: .oracleConnect).environment(engine), dark: true, to: "\(dir)/oracle-error-dark.png")
+        setup.phase = .idle
+        // 원격 러너 추가: 러너 전용 열쇠를 만드는 중
+        let rk = OracleSetup.runnerKey
+        rk.phase = .running
+        rk.steps = [.login: .init(state: .done, msg: "로그인했어요"), .user: .init(state: .done, msg: "러너 전용 사용자를 준비했어요 (서버 만들기만 가능, 삭제 불가)"),
+                    .key: .init(state: .running, msg: "API 키를 만들어 등록하고 있어요")]
+        writeHosted(PopoverView(start: .addRunner).environment(engine), dark: false, to: "\(dir)/add-runner-key-light.png")
+        rk.phase = .idle
+        engine.loadPreview("disconnected")
+        writeHosted(PopoverView().environment(engine), dark: false, to: "\(dir)/disconnected-light.png")
+        writeHosted(PopoverView().environment(engine), dark: true, to: "\(dir)/disconnected-dark.png")
+        // 서버 목록 (시안 2a·2b): ARM 잡음 + Micro 찾는 중 + 빈 Micro
+        let fleet = Fleet.shared
+        fleet.loadPreview()
+        engine.loadPreview("running")
+        engine.previewTarget(SearchTarget(kind: .micro, name: "amd-micro-1"))
+        writeHosted(PopoverView().environment(engine), dark: false, to: "\(dir)/servers-light.png")
+        writeHosted(PopoverView().environment(engine), dark: true, to: "\(dir)/servers-dark.png")
+        // 서버 지키기 (시안 8a): 안전(메모리) / 회수 위험(Always Free) / 종량제
+        for (name, payg, risk) in [("monitor-safe", false, false), ("monitor-risk", false, true), ("monitor-payg", true, true)] {
+            fleet.loadPreview(payg: payg, risk: risk)
+            writeHosted(PopoverView(start: .monitor("ocid1.instance.preview-a1")).environment(engine), dark: false, to: "\(dir)/\(name)-light.png")
+        }
+        writeHosted(PopoverView(start: .monitor("ocid1.instance.preview-a1")).environment(engine), dark: true, to: "\(dir)/monitor-payg-dark.png")
+        // 사양 고르기 (시안 4a ARM · 4b Micro) 와 ARM 나눠 잡기 (시안 4c)
+        let armSlot = Fleet.Slot(id: "arm-free", kind: .arm, state: .idle, targetName: "a1-free", capOCPUs: 2, capMemory: 12)
+        let microSlot = Fleet.Slot(id: "micro-free-0", kind: .micro, state: .idle, targetName: "amd-micro-1", capOCPUs: 2)
+        for (name, slot) in [("setup-arm", armSlot), ("setup-micro", microSlot)] {
+            for dark in [false, true] {
+                let panel = SlotSetupPanel(p: Palette(dark ? .dark : .light), slot: slot, onCancel: {}, onStart: { _ in })
+                    .frame(width: 296).padding(12)
+                writeHosted(panel, dark: dark, to: "\(dir)/\(name)-\(dark ? "dark" : "light").png")
+            }
+        }
+        fleet.loadPreview(armSplit: true)
+        engine.loadPreview("running")
+        engine.previewTarget(SearchTarget(kind: .arm, name: "a1-free-2", ocpus: 1, memory: 6))
+        writeHosted(PopoverView().environment(engine), dark: false, to: "\(dir)/servers-split-light.png")
+        engine.previewTarget(.arm)
+        engine.loadPreview("running")
         writeMenuBarIcons(to: "\(dir)/menubar-icons.png")
         print("snapshots written to \(dir)")
     }
@@ -33,7 +90,7 @@ enum Snapshot {
     /// 실제 크기(18pt)와 8배 확대로, 라이트(검은 잉크)·다크(흰 잉크) 메뉴 막대 위에 그린다.
     private static func writeMenuBarIcons(to path: String) {
         let kinds: [MenuBarIcon.Kind] = [.searching(step: 0), .searching(step: 3), .searching(step: 6),
-                                         .searching(step: 9), .searching(step: 12), .paused(step: 6), .secured]
+                                         .searching(step: 9), .searching(step: 12), .paused(step: 6), .secured, .disconnected]
         let big: CGFloat = 8, cell: CGFloat = 18 * big + 24, small: CGFloat = 18
         let w = cell * CGFloat(kinds.count), h = (cell + small + 16) * 2
         let scale: CGFloat = 2
