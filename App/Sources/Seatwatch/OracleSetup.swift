@@ -100,7 +100,7 @@ final class OracleSetup {
     /// 마법사 실행 파일(Go, oci-cli 필요 없음)이 있는지
     static var setupAvailable: Bool { setupPath() != nil }
 
-    private static func setupPath() -> String? {
+    static func setupPath() -> String? {
         if let p = Bundle.main.path(forResource: "seatwatch-setup", ofType: nil) { return p }
         let dev = NSHomeDirectory() + "/project/seatwatch/build/darwin/seatwatch-setup"
         return FileManager.default.isExecutableFile(atPath: dev) ? dev : nil

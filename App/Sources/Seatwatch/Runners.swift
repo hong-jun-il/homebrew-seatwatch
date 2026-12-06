@@ -66,6 +66,34 @@ enum Runners {
         return res.status == 0
     }
 
+    /// 러너 서버에서 Seatwatch 를 완전히 지운다: 서비스를 끄고 서비스 설정·엔진·키·기록이 든 ~/seatwatch 를 지운다.
+    /// 서버(가상머신) 자체는 지우지 않는다. SSH 가 안 되면 false.
+    static func purgeServer(_ r: RemoteRunner) async -> Bool {
+        let script = """
+            sudo systemctl disable --now seatwatch 2>/dev/null
+            sudo rm -f /etc/systemd/system/seatwatch.service /etc/logrotate.d/seatwatch
+            sudo systemctl daemon-reload
+            rm -rf ~/seatwatch
+            echo PURGED
+            """
+        let res = await RunnerInstaller.exec(
+            "/usr/bin/ssh",
+            [
+                "-i", (r.key as NSString).expandingTildeInPath, "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
+                r.host, "bash -s",
+            ], stdin: script)
+        return res.status == 0 && res.out.contains("PURGED")
+    }
+
+    /// 러너 전용 오라클 키(seatwatch-runner)를 오라클과 이 맥에서 지운다. 남은 러너가 없을 때만 부른다
+    /// (모든 러너가 같은 키를 쓴다). 다음에 러너를 추가하면 키를 새로 만든다.
+    static func deleteRunnerKey() async -> Bool {
+        guard OracleSetup.runnerKey.isReady else { return true }
+        guard let tool = await MainActor.run(body: { OracleSetup.setupPath() }) else { return false }
+        let res = await RunnerInstaller.exec(tool, ["--delete-key", "--profile", "seatwatch-runner", "--json"])
+        return res.status == 0
+    }
+
     static func remove(_ r: RemoteRunner) {
         list = list.filter { $0.host != r.host }
     }

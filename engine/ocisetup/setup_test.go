@@ -131,3 +131,31 @@ func TestKeyChoicesMarkInUse(t *testing.T) {
 		t.Fatal("hasKey")
 	}
 }
+
+// 프로필이 없으면 할 일이 없다
+func TestDeleteOwnKeyNoProfile(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config")
+	if err := os.WriteFile(p, []byte("[seatwatch]\nregion=x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := DeleteOwnKey(context.Background(), p, "seatwatch-runner"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// 키 파일이 이미 없으면(오라클에 접속할 수 없으면) 이 맥 쪽만 정리한다: 설정 칸만 지우고 다른 칸은 그대로
+func TestDeleteOwnKeyLocalOnly(t *testing.T) {
+	d := t.TempDir()
+	p := filepath.Join(d, "config")
+	text := "[seatwatch]\nregion=x\n\n[seatwatch-runner]\nuser=u\nfingerprint=f\nkey_file=" + filepath.Join(d, "seatwatch-runner_api_key.pem") + "\n"
+	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := DeleteOwnKey(context.Background(), p, "seatwatch-runner"); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := readConfig(p)
+	if _, ok := c["seatwatch-runner"]; ok || c["seatwatch"]["region"] != "x" {
+		t.Fatalf("%v", c)
+	}
+}
