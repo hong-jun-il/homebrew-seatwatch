@@ -16,7 +16,6 @@ enum AppSettings {
         static let remoteIdentity = "remoteKey"  // 저장 이름은 그대로 (예전 설정과 호환)
         static let discordWebhook = "discordWebhook"
         static let recordAttempts = "recordAttempts"
-        static let shareStats = "shareStats"
     }
 
     static var discordWebhook: String {
@@ -94,7 +93,6 @@ enum AppSettings {
             Key.name: "a1-free",
             Key.autoStart: true,
             Key.recordAttempts: true,
-            Key.shareStats: true,  // 익명 사용 통계 (README 에 명시)
         ])
     }
 
@@ -145,7 +143,6 @@ struct SettingsDraft: Equatable {
     var autoStart = true
     var discordWebhook = ""
     var recordAttempts = true
-    var shareStats = true
 
     static func load() -> SettingsDraft {
         let d = AppSettings.defaults
@@ -159,8 +156,7 @@ struct SettingsDraft: Equatable {
             name: d.string(forKey: K.name) ?? "a1-free",
             autoStart: d.bool(forKey: K.autoStart),
             discordWebhook: d.string(forKey: K.discordWebhook) ?? "",
-            recordAttempts: d.bool(forKey: K.recordAttempts),
-            shareStats: d.bool(forKey: K.shareStats))
+            recordAttempts: d.bool(forKey: K.recordAttempts))
     }
 
     func save() {
@@ -175,7 +171,6 @@ struct SettingsDraft: Equatable {
         d.set(autoStart, forKey: K.autoStart)
         d.set(discordWebhook.trimmingCharacters(in: .whitespacesAndNewlines), forKey: K.discordWebhook)
         d.set(recordAttempts, forKey: K.recordAttempts)
-        d.set(shareStats, forKey: K.shareStats)
     }
 }
 
@@ -257,9 +252,6 @@ struct SettingsView: View {
                     Button("Finder에서 보기") { AppSettings.revealRecords() }
                         .pointerCursor()
                 }
-                Toggle("익명 사용 통계 보내기", isOn: $draft.shareStats)
-                Text("리전·찾는 종류·상태만 보내고, 리전별로 몇 명이 찾고 있는지 보여 주는 데 써요")
-                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
