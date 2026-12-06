@@ -451,7 +451,7 @@ final class EngineController {
         refreshIcon()
     }
 
-    /// 성공 화면(3a)의 "다시 찾기": 확보한 서버는 목록의 "잡음"으로 넘기고 메인 화면으로 돌아간다.
+    /// 성공 화면(3a)의 "다시 찾기": 확보한 서버는 목록의 "확보함"으로 넘기고 메인 화면으로 돌아간다.
     func acknowledgeSuccess() {
         if let id = instance?.id { ackedSuccessID = id }
         resetRun()

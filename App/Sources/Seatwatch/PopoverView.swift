@@ -393,7 +393,7 @@ private struct SuccessBody: View {
                     Text("콘솔에서 보기").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(FillButtonStyle(bg: p.primaryBG, fg: p.primaryText, hover: p.primaryBG.opacity(0.88)))
-                // 확보한 서버는 목록의 "잡음"으로 넘기고, 다른 빈 자리를 찾으러 메인 화면으로 (시안 3a)
+                // 확보한 서버는 목록의 "확보함"으로 넘기고, 다른 빈 자리를 찾으러 메인 화면으로 (시안 3a)
                 GhostButton(p: p, title: "다시 찾기") { engine.acknowledgeSuccess() }
                 GhostButton(p: p, title: "종료") { quitApp() }
             }

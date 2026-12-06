@@ -137,7 +137,7 @@ private struct ServerRow: View {
     private var spec: String {
         if let s = caught {
             let size = s.isMicro ? "1GB" : "\(Fmt.num(s.ocpus))코어 · \(Fmt.num(s.memory))GB"
-            let state = s.running ? "잡음" : stateName(s.state)
+            let state = s.running ? "확보함" : stateName(s.state)
             return "\(state) · \(size) · \(s.name)"
         }
         if isSearching {

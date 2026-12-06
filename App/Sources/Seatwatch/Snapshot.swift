@@ -69,7 +69,7 @@ enum Snapshot {
         engine.loadPreview("disconnected")
         writeHosted(PopoverView().environment(engine), dark: false, to: "\(dir)/disconnected-light.png")
         writeHosted(PopoverView().environment(engine), dark: true, to: "\(dir)/disconnected-dark.png")
-        // 서버 목록 (시안 2a·2b): ARM 잡음 + Micro 찾는 중 + 빈 Micro
+        // 서버 목록 (시안 2a·2b): ARM 확보함 + Micro 찾는 중 + 빈 Micro
         let fleet = Fleet.shared
         fleet.loadPreview()
         engine.loadPreview("running")
