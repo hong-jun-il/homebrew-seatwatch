@@ -74,8 +74,9 @@ enum AppSettings {
     static func migrateLegacyDomain() {
         let marker = "migratedFromLegacyDomain"
         guard let id = Bundle.main.bundleIdentifier, id != legacyDomain,
-              !defaults.bool(forKey: marker),
-              let old = defaults.persistentDomain(forName: legacyDomain) else { return }
+            !defaults.bool(forKey: marker),
+            let old = defaults.persistentDomain(forName: legacyDomain)
+        else { return }
         let current = defaults.persistentDomain(forName: id) ?? [:]
         for (k, v) in old where current[k] == nil { defaults.set(v, forKey: k) }
         defaults.set(true, forKey: marker)
@@ -85,7 +86,7 @@ enum AppSettings {
         migrateLegacyDomain()
         defaults.register(defaults: [
             Key.profile: "seatwatch",
-            Key.interval: 110, // 근거: docs/rate-limit.md
+            Key.interval: 110,  // 근거: docs/rate-limit.md
             Key.ocpus: 2,
             Key.memory: 12,
             Key.os: "Ubuntu 24.04",
@@ -254,7 +255,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .scrollContentBackground(.hidden) // 팝오버 재질이 비치도록
+        .scrollContentBackground(.hidden)  // 팝오버 재질이 비치도록
     }
 
     /// 맨 아래 고정 저장 막대: 바뀐 게 있을 때만 버튼이 켜진다
@@ -264,9 +265,12 @@ struct SettingsView: View {
                 .font(.system(size: 11)).foregroundStyle(.secondary)
                 .lineLimit(1)
             Spacer(minLength: 0)
-            Button("되돌리기") { draft = saved; testResult = "" }
-                .pointerCursor()
-                .disabled(!dirty)
+            Button("되돌리기") {
+                draft = saved
+                testResult = ""
+            }
+            .pointerCursor()
+            .disabled(!dirty)
             Button("저장") { save() }
                 .keyboardShortcut(.defaultAction)
                 .pointerCursor()
@@ -281,7 +285,7 @@ struct SettingsView: View {
     private func save() {
         draft.save()
         saved = draft
-        engine.applySettings() // 엔진만 새 설정으로 갈아 끼운다 (앱 재시작 없음)
+        engine.applySettings()  // 엔진만 새 설정으로 갈아 끼운다 (앱 재시작 없음)
         justSaved = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { justSaved = false }
     }

@@ -37,7 +37,7 @@ cp "$GO_OUT/seatwatch-setup" "$APP/Contents/Resources/seatwatch-setup"
 # 버전: release.sh 가 VERSION 을 넘긴다. 빌드 번호는 커밋 수.
 VERSION="${VERSION:-0.1.0}"
 BUILD_NUMBER="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
-cat > "$APP/Contents/Info.plist" <<PLIST
+cat >"$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">

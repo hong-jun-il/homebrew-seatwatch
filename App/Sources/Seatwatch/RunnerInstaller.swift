@@ -21,13 +21,21 @@ final class RunnerInstaller {
     }
     typealias Step = OracleSetup.Step
 
-    enum Phase: Equatable { case idle, running, finished(ok: Bool, msg: String) }
+    enum Phase: Equatable {
+        case idle, running
+        case finished(ok: Bool, msg: String)
+    }
     var phase: Phase = .idle
     var steps: [StepID: Step] = [:]
 
     private var cancelled = false
 
-    func reset() { if phase != .running { phase = .idle; steps = [:] } }
+    func reset() {
+        if phase != .running {
+            phase = .idle
+            steps = [:]
+        }
+    }
     func cancel() { cancelled = true }
 
     func install(host: String, key: String) {
@@ -45,12 +53,19 @@ final class RunnerInstaller {
 
         // 1. 접속·아키텍처·sudo 확인
         set(.connect, .running, "접속하는 중…")
-        let probe = await Self.exec("/usr/bin/ssh", ssh + [host,
-            "uname -m; echo \"$HOME\"; id -un; (. /etc/os-release 2>/dev/null; echo \"${NAME:-Linux}\"); test -f ~/seatwatch/seatwatch-engine && echo HAD_ENGINE; sudo -n true 2>/dev/null && echo SUDO_OK; command -v systemctl >/dev/null && echo SYSTEMD_OK; mkdir -p ~/seatwatch/oci && chmod 700 ~/seatwatch/oci && echo DIR_OK"])
+        let probe = await Self.exec(
+            "/usr/bin/ssh",
+            ssh + [
+                host,
+                "uname -m; echo \"$HOME\"; id -un; (. /etc/os-release 2>/dev/null; echo \"${NAME:-Linux}\"); test -f ~/seatwatch/seatwatch-engine && echo HAD_ENGINE; sudo -n true 2>/dev/null && echo SUDO_OK; command -v systemctl >/dev/null && echo SYSTEMD_OK; mkdir -p ~/seatwatch/oci && chmod 700 ~/seatwatch/oci && echo DIR_OK",
+            ])
         guard probe.status == 0 else { return fail(.connect, "접속하지 못했어요 · \(probe.lastErr)") }
         let lines = probe.out.split(separator: "\n").map(String.init)
         guard lines.count >= 4 else { return fail(.connect, "서버 정보를 읽지 못했어요") }
-        let arch = lines[0], home = lines[1], user = lines[2], os = lines[3]
+        let arch = lines[0]
+        let home = lines[1]
+        let user = lines[2]
+        let os = lines[3]
         let reinstall = lines.contains("HAD_ENGINE")
         guard lines.contains("SYSTEMD_OK") else { return fail(.connect, "systemd 가 없는 서버예요 (Ubuntu 같은 리눅스가 필요해요)") }
         guard lines.contains("SUDO_OK") else { return fail(.connect, "\(user) 사용자가 비밀번호 없이 sudo 를 쓸 수 없어요") }
@@ -82,21 +97,23 @@ final class RunnerInstaller {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("seatwatch-install-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: tmp) }
         do {
-            try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: 0o700])
+            try FileManager.default.createDirectory(
+                at: tmp, withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700])
             let remote = "\(home)/seatwatch"
             let config = """
-            [seatwatch-runner]
-            user=\(prof["user"] ?? "")
-            fingerprint=\(prof["fingerprint"] ?? "")
-            key_file=\(remote)/oci/key.pem
-            tenancy=\(prof["tenancy"] ?? "")
-            region=\(prof["region"] ?? "")
+                [seatwatch-runner]
+                user=\(prof["user"] ?? "")
+                fingerprint=\(prof["fingerprint"] ?? "")
+                key_file=\(remote)/oci/key.pem
+                tenancy=\(prof["tenancy"] ?? "")
+                region=\(prof["region"] ?? "")
 
-            """
+                """
             try write(config, tmp.appendingPathComponent("config"))
-            try FileManager.default.copyItem(atPath: (prof["key_file"] ?? "").expandingTilde,
-                                             toPath: tmp.appendingPathComponent("key.pem").path)
+            try FileManager.default.copyItem(
+                atPath: (prof["key_file"] ?? "").expandingTilde,
+                toPath: tmp.appendingPathComponent("key.pem").path)
             // 확보할 서버에 넣을 SSH 공개키 = 지금 러너에 접속한 키의 공개키 (맥에서 그대로 접속하려고)
             let pub = key + ".pub"
             guard FileManager.default.fileExists(atPath: pub) else { return fail(.keys, "SSH 공개키가 없어요: \(pub)") }
@@ -121,54 +138,57 @@ final class RunnerInstaller {
         let ups = await Self.exec("/usr/bin/scp", ["-q"] + ssh + files.map { tmp.appendingPathComponent($0).path } + ["\(host):seatwatch/"])
         guard ups.status == 0 else { return fail(.keys, "키·설정을 복사하지 못했어요 · \(ups.lastErr)") }
         let d = AppSettings.defaults
-        set(.keys, .done, "서버 만들기 전용 키 · \(d.integer(forKey: AppSettings.Key.ocpus))코어 \(d.integer(forKey: AppSettings.Key.memory))GB · \(AppSettings.interval)초 간격")
+        set(
+            .keys, .done,
+            "서버 만들기 전용 키 · \(d.integer(forKey: AppSettings.Key.ocpus))코어 \(d.integer(forKey: AppSettings.Key.memory))GB · \(AppSettings.interval)초 간격"
+        )
         if cancelled { return finish(false, "취소했어요") }
 
         // 4. 서비스 등록 (설치만. 이미 돌고 있었으면 새 엔진으로 다시 켠다)
         set(.service, .running, "등록하는 중…")
         let script = """
-        set -e
-        cd ~/seatwatch
-        WAS=0; systemctl is-active --quiet seatwatch && WAS=1
-        sudo systemctl stop seatwatch 2>/dev/null || true
-        mv -f seatwatch-engine.new seatwatch-engine && chmod 755 seatwatch-engine
-        mv -f config key.pem oci/ && chmod 600 oci/config oci/key.pem seatwatch.env
-        [ -f attempts.jsonl ] || { [ -f attempts.upload ] && mv attempts.upload attempts.jsonl; }; rm -f attempts.upload
-        touch events.jsonl
-        sudo tee /etc/systemd/system/seatwatch.service >/dev/null <<UNIT
-        [Unit]
-        Description=Seatwatch - OCI capacity watcher
-        After=network-online.target
-        Wants=network-online.target
+            set -e
+            cd ~/seatwatch
+            WAS=0; systemctl is-active --quiet seatwatch && WAS=1
+            sudo systemctl stop seatwatch 2>/dev/null || true
+            mv -f seatwatch-engine.new seatwatch-engine && chmod 755 seatwatch-engine
+            mv -f config key.pem oci/ && chmod 600 oci/config oci/key.pem seatwatch.env
+            [ -f attempts.jsonl ] || { [ -f attempts.upload ] && mv attempts.upload attempts.jsonl; }; rm -f attempts.upload
+            touch events.jsonl
+            sudo tee /etc/systemd/system/seatwatch.service >/dev/null <<UNIT
+            [Unit]
+            Description=Seatwatch - OCI capacity watcher
+            After=network-online.target
+            Wants=network-online.target
 
-        [Service]
-        User=$(id -un)
-        WorkingDirectory=$HOME/seatwatch
-        EnvironmentFile=$HOME/seatwatch/seatwatch.env
-        Environment=SEATWATCH_JSON=1
-        ExecStart=$HOME/seatwatch/seatwatch-engine
-        StandardOutput=append:$HOME/seatwatch/events.jsonl
-        StandardError=journal
-        Restart=on-failure
-        RestartSec=300
+            [Service]
+            User=$(id -un)
+            WorkingDirectory=$HOME/seatwatch
+            EnvironmentFile=$HOME/seatwatch/seatwatch.env
+            Environment=SEATWATCH_JSON=1
+            ExecStart=$HOME/seatwatch/seatwatch-engine
+            StandardOutput=append:$HOME/seatwatch/events.jsonl
+            StandardError=journal
+            Restart=on-failure
+            RestartSec=300
 
-        [Install]
-        WantedBy=multi-user.target
-        UNIT
-        sudo tee /etc/logrotate.d/seatwatch >/dev/null <<ROT
-        $HOME/seatwatch/events.jsonl {
-            size 10M
-            rotate 1
-            copytruncate
-            missingok
-            notifempty
-        }
-        ROT
-        sudo systemctl daemon-reload
-        sudo systemctl enable seatwatch >/dev/null 2>&1
-        [ "$WAS" = 1 ] && sudo systemctl start seatwatch && echo RESTARTED || true
-        echo INSTALL_OK
-        """
+            [Install]
+            WantedBy=multi-user.target
+            UNIT
+            sudo tee /etc/logrotate.d/seatwatch >/dev/null <<ROT
+            $HOME/seatwatch/events.jsonl {
+                size 10M
+                rotate 1
+                copytruncate
+                missingok
+                notifempty
+            }
+            ROT
+            sudo systemctl daemon-reload
+            sudo systemctl enable seatwatch >/dev/null 2>&1
+            [ "$WAS" = 1 ] && sudo systemctl start seatwatch && echo RESTARTED || true
+            echo INSTALL_OK
+            """
         let svc = await Self.exec("/usr/bin/ssh", ssh + [host, "bash -s"], stdin: script)
         guard svc.status == 0, svc.out.contains("INSTALL_OK") else { return fail(.service, "자동 실행을 등록하지 못했어요 · \(svc.lastErr)") }
         set(.service, .done, svc.out.contains("RESTARTED") ? "새 엔진으로 다시 시작함" : "등록됨 · 이 러너를 고르면 시작해요")
@@ -200,17 +220,25 @@ final class RunnerInstaller {
     /// ~/.oci/config 의 [프로필] 값들
     static func ociProfile(_ name: String) -> [String: String]? {
         guard let text = try? String(contentsOfFile: NSHomeDirectory() + "/.oci/config", encoding: .utf8) else { return nil }
-        var inSection = false, out: [String: String] = [:]
+        var inSection = false
+        var out: [String: String] = [:]
         for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
             let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("[") { inSection = line == "[\(name)]"; continue }
+            if line.hasPrefix("[") {
+                inSection = line == "[\(name)]"
+                continue
+            }
             guard inSection, let eq = line.firstIndex(of: "=") else { continue }
-            out[String(line[..<eq]).trimmingCharacters(in: .whitespaces)] = String(line[line.index(after: eq)...]).trimmingCharacters(in: .whitespaces)
+            out[String(line[..<eq]).trimmingCharacters(in: .whitespaces)] = String(line[line.index(after: eq)...]).trimmingCharacters(
+                in: .whitespaces)
         }
         return out["user"] == nil ? nil : out
     }
 
-    struct Result { var status: Int32; var out: String; var err: String
+    struct Result {
+        var status: Int32
+        var out: String
+        var err: String
         var lastErr: String { Self.friendly(err.split(separator: "\n").last.map(String.init) ?? "종료 코드 \(status)") }
 
         /// 같은 네트워크 주소(192.168.x 등)에 닿지 못할 때: 대개 macOS 로컬 네트워크 권한이 꺼져 있어서다.
@@ -233,7 +261,8 @@ final class RunnerInstaller {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: tool)
         p.arguments = args
-        let out = Pipe(), err = Pipe()
+        let out = Pipe()
+        let err = Pipe()
         p.standardOutput = out
         p.standardError = err
         let inPipe = stdin.map { _ in Pipe() }
@@ -241,9 +270,11 @@ final class RunnerInstaller {
         return await withCheckedContinuation { c in
             // 종료 알림을 실행 전에 걸어 둔다 (빨리 끝나는 명령의 종료를 놓치지 않게)
             p.terminationHandler = { proc in
-                c.resume(returning: Result(status: proc.terminationStatus,
-                                           out: String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self),
-                                           err: String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)))
+                c.resume(
+                    returning: Result(
+                        status: proc.terminationStatus,
+                        out: String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self),
+                        err: String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)))
             }
             do { try p.run() } catch {
                 p.terminationHandler = nil
@@ -258,6 +289,6 @@ final class RunnerInstaller {
     }
 }
 
-private extension String {
-    var expandingTilde: String { (self as NSString).expandingTildeInPath }
+extension String {
+    fileprivate var expandingTilde: String { (self as NSString).expandingTildeInPath }
 }

@@ -32,11 +32,13 @@ func TestLoginFlow(t *testing.T) {
 				// 1) 돌아온 페이지 (스크립트가 조각을 /token 으로 보냄)
 				r, err := http.Get("http://localhost:8181/")
 				if err == nil {
-					io.ReadAll(r.Body)
+					_, _ = io.ReadAll(r.Body)
 					r.Body.Close()
 				}
 				// 2) 스크립트가 하는 일
-				http.Get("http://localhost:8181/token?security_token=" + url.QueryEscape(tok) + "&id_token=x")
+				if res, err := http.Get("http://localhost:8181/token?security_token=" + url.QueryEscape(tok) + "&id_token=x"); err == nil {
+					_ = res.Body.Close()
+				}
 			}()
 			return nil
 		},
@@ -77,7 +79,7 @@ func TestPortInUse(t *testing.T) {
 	if err != nil {
 		t.Skip("8181 을 열 수 없어 건너뜀")
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	_, err = Login(context.Background(), Options{Region: "ap-seoul-1", OpenBrowser: func(string) error { return nil }})
 	if err != ErrPortInUse {
 		t.Fatalf("포트 사용 중 오류가 나야 함: %v", err)

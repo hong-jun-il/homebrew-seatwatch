@@ -22,12 +22,19 @@ enum Snapshot {
         // 설정 화면: Form 은 AppKit 컨트롤이라 ImageRenderer 로는 안 그려져서 실제 뷰로 그린다
         engine.loadPreview("running")
         for dark in [false, true] {
-            writeHosted(PopoverView(startInSettings: true).environment(engine),
-                        dark: dark, to: "\(dir)/settings-\(dark ? "dark" : "light").png")
+            writeHosted(
+                PopoverView(startInSettings: true).environment(engine),
+                dark: dark, to: "\(dir)/settings-\(dark ? "dark" : "light").png")
         }
         // 러너 화면 (시안 7a·7b·7c)
         engine.loadPreview("running")
-        for (name, screen) in [("runners", PopoverView.Screen.runners), ("add-runner", .addRunner), ("runner-card", .main), ("edit-runner", .editRunner(RemoteRunner(name: "GCP 러너", host: "ubuntu@198.51.100.7", key: NSHomeDirectory() + "/.ssh/oci_ed25519")))] {
+        for (name, screen) in [
+            ("runners", PopoverView.Screen.runners), ("add-runner", .addRunner), ("runner-card", .main),
+            (
+                "edit-runner",
+                .editRunner(RemoteRunner(name: "GCP 러너", host: "ubuntu@198.51.100.7", key: NSHomeDirectory() + "/.ssh/oci_ed25519"))
+            ),
+        ] {
             writeHosted(PopoverView(start: screen).environment(engine), dark: false, to: "\(dir)/\(name)-light.png")
         }
         // 오라클 연결 마법사: 시작 / 진행 중 / 실패
@@ -35,19 +42,28 @@ enum Snapshot {
         setup.phase = .idle
         writeHosted(PopoverView(start: .oracleConnect).environment(engine), dark: false, to: "\(dir)/oracle-intro-light.png")
         setup.phase = .running
-        setup.steps = [.login: .init(state: .done, msg: "로그인했어요"), .region: .init(state: .done, msg: "홈 리전 ap-chuncheon-1"),
-                       .key: .init(state: .done, msg: "API 키를 등록했어요 (지문 3f:12:8b:c4…)"), .profile: .init(state: .done, msg: "~/.oci/config 에 [seatwatch] 프로필을 만들었어요"),
-                       .network: .init(state: .done, msg: "네트워크를 만들었어요 (VCN·공인 서브넷, 무료)"), .verify: .init(state: .running, msg: "키가 적용되기를 기다리고 있어요 (보통 1~10분)")]
+        setup.steps = [
+            .login: .init(state: .done, msg: "로그인했어요"), .region: .init(state: .done, msg: "홈 리전 ap-chuncheon-1"),
+            .key: .init(state: .done, msg: "API 키를 등록했어요 (지문 3f:12:8b:c4…)"),
+            .profile: .init(state: .done, msg: "~/.oci/config 에 [seatwatch] 프로필을 만들었어요"),
+            .network: .init(state: .done, msg: "네트워크를 만들었어요 (VCN·공인 서브넷, 무료)"),
+            .verify: .init(state: .running, msg: "키가 적용되기를 기다리고 있어요 (보통 1~10분)"),
+        ]
         writeHosted(PopoverView(start: .oracleConnect).environment(engine), dark: false, to: "\(dir)/oracle-progress-light.png")
-        setup.steps = [.login: .init(state: .done, msg: "로그인했어요"), .region: .init(state: .error, msg: "이 계정의 홈 리전은 ap-singapore-2 이에요. 무료 서버는 홈 리전에서만 만들 수 있으니 리전을 바꿔서 다시 시도하세요")]
+        setup.steps = [
+            .login: .init(state: .done, msg: "로그인했어요"),
+            .region: .init(state: .error, msg: "이 계정의 홈 리전은 ap-singapore-2 이에요. 무료 서버는 홈 리전에서만 만들 수 있으니 리전을 바꿔서 다시 시도하세요"),
+        ]
         setup.phase = .finished(ok: false, msg: "이 계정의 홈 리전은 ap-singapore-2 이에요. 무료 서버는 홈 리전에서만 만들 수 있으니 리전을 바꿔서 다시 시도하세요")
         writeHosted(PopoverView(start: .oracleConnect).environment(engine), dark: true, to: "\(dir)/oracle-error-dark.png")
         setup.phase = .idle
         // 원격 러너 추가: 러너 전용 열쇠를 만드는 중
         let rk = OracleSetup.runnerKey
         rk.phase = .running
-        rk.steps = [.login: .init(state: .done, msg: "로그인했어요"), .user: .init(state: .done, msg: "러너 전용 사용자를 준비했어요 (서버 만들기만 가능, 삭제 불가)"),
-                    .key: .init(state: .running, msg: "API 키를 만들어 등록하고 있어요")]
+        rk.steps = [
+            .login: .init(state: .done, msg: "로그인했어요"), .user: .init(state: .done, msg: "러너 전용 사용자를 준비했어요 (서버 만들기만 가능, 삭제 불가)"),
+            .key: .init(state: .running, msg: "API 키를 만들어 등록하고 있어요"),
+        ]
         writeHosted(PopoverView(start: .addRunner).environment(engine), dark: false, to: "\(dir)/add-runner-key-light.png")
         rk.phase = .idle
         engine.loadPreview("disconnected")
@@ -63,9 +79,11 @@ enum Snapshot {
         // 서버 지키기 (시안 8a): 안전(메모리) / 회수 위험(Always Free) / 종량제
         for (name, payg, risk) in [("monitor-safe", false, false), ("monitor-risk", false, true), ("monitor-payg", true, true)] {
             fleet.loadPreview(payg: payg, risk: risk)
-            writeHosted(PopoverView(start: .monitor("ocid1.instance.preview-a1")).environment(engine), dark: false, to: "\(dir)/\(name)-light.png")
+            writeHosted(
+                PopoverView(start: .monitor("ocid1.instance.preview-a1")).environment(engine), dark: false, to: "\(dir)/\(name)-light.png")
         }
-        writeHosted(PopoverView(start: .monitor("ocid1.instance.preview-a1")).environment(engine), dark: true, to: "\(dir)/monitor-payg-dark.png")
+        writeHosted(
+            PopoverView(start: .monitor("ocid1.instance.preview-a1")).environment(engine), dark: true, to: "\(dir)/monitor-payg-dark.png")
         // 사양 고르기 (시안 4a ARM · 4b Micro) 와 ARM 나눠 잡기 (시안 4c)
         let armSlot = Fleet.Slot(id: "arm-free", kind: .arm, state: .idle, targetName: "a1-free", capOCPUs: 2, capMemory: 12)
         let microSlot = Fleet.Slot(id: "micro-free-0", kind: .micro, state: .idle, targetName: "amd-micro-1", capOCPUs: 2)
@@ -89,14 +107,22 @@ enum Snapshot {
     /// 메뉴 막대 구름 아이콘: 찾는 중 0·3·6·9·12단계, 일시정지(6단계), 확보됨을
     /// 실제 크기(18pt)와 8배 확대로, 라이트(검은 잉크)·다크(흰 잉크) 메뉴 막대 위에 그린다.
     private static func writeMenuBarIcons(to path: String) {
-        let kinds: [MenuBarIcon.Kind] = [.searching(step: 0), .searching(step: 3), .searching(step: 6),
-                                         .searching(step: 9), .searching(step: 12), .paused(step: 6), .secured, .disconnected]
-        let big: CGFloat = 8, cell: CGFloat = 18 * big + 24, small: CGFloat = 18
-        let w = cell * CGFloat(kinds.count), h = (cell + small + 16) * 2
+        let kinds: [MenuBarIcon.Kind] = [
+            .searching(step: 0), .searching(step: 3), .searching(step: 6),
+            .searching(step: 9), .searching(step: 12), .paused(step: 6), .secured, .disconnected,
+        ]
+        let big: CGFloat = 8
+        let cell: CGFloat = 18 * big + 24
+        let small: CGFloat = 18
+        let w = cell * CGFloat(kinds.count)
+        let h = (cell + small + 16) * 2
         let scale: CGFloat = 2
-        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(w * scale), pixelsHigh: Int(h * scale),
-                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
+        guard
+            let rep = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: Int(w * scale), pixelsHigh: Int(h * scale),
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        else { return }
         rep.size = NSSize(width: w, height: h)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
@@ -130,15 +156,18 @@ enum Snapshot {
         // 데스크톱 그러데이션 위에 둥근 카드로 올려 찍는다 (시안의 배경색과 같은 계열)
         let host = NSHostingView(rootView: SnapshotFrame(dark: dark) { view })
         let size = host.fittingSize
-        let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -10000, y: -10000), size: size),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
+        let window = NSWindow(
+            contentRect: NSRect(origin: NSPoint(x: -10000, y: -10000), size: size),
+            styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        window.backgroundColor = dark ? NSColor(red: 0.17, green: 0.16, blue: 0.15, alpha: 1)
-                                      : NSColor(red: 0.96, green: 0.95, blue: 0.93, alpha: 1)
+        window.backgroundColor =
+            dark
+            ? NSColor(red: 0.17, green: 0.16, blue: 0.15, alpha: 1)
+            : NSColor(red: 0.96, green: 0.95, blue: 0.93, alpha: 1)
         window.contentView = host
         window.orderFrontRegardless()
         host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3)) // 레이아웃·렌더 한 박자
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))  // 레이아웃·렌더 한 박자
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: rep)
         window.orderOut(nil)
@@ -150,7 +179,10 @@ enum Snapshot {
     private static func write<V: View>(_ view: V, to path: String) {
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
-        guard let cg = renderer.cgImage else { print("render failed: \(path)"); return }
+        guard let cg = renderer.cgImage else {
+            print("render failed: \(path)")
+            return
+        }
         let rep = NSBitmapImageRep(cgImage: cg)
         guard let png = rep.representation(using: .png, properties: [:]) else { return }
         try? png.write(to: URL(fileURLWithPath: path))
@@ -174,7 +206,8 @@ private struct SnapshotFrame<Content: View>: View {
     }
 
     private var desk: some View {
-        let c: (Color, Color, Color, Color) = dark
+        let c: (Color, Color, Color, Color) =
+            dark
             ? (.hex(0x6B4A2A), .hex(0x1F4A4A), .hex(0x4A2F2C), .hex(0x1C1A18))
             : (.hex(0xE9C9A0), .hex(0x9CC4C0), .hex(0xD8B3A8), .hex(0xE7E1D8))
         return GeometryReader { g in

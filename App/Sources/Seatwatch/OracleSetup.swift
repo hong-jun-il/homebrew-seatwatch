@@ -16,10 +16,12 @@ final class OracleSetup {
 
     /// 이 모드에서 보여 줄 단계
     var stepIDs: [StepID] {
-        runner ? [.login, .user, .key, .profile, .verify] : [.login, .region, .key, .profile, .network, .verify]
+        // 앱·러너 모두 관리자 키 대신 "서버 만들기·조회만 되는" 전용 사용자의 키를 만든다
+        runner ? [.login, .user, .key, .profile, .verify] : [.login, .region, .user, .key, .profile, .network, .verify]
     }
     var profile: String {
-        runner ? "seatwatch-runner"
+        runner
+            ? "seatwatch-runner"
             : (AppSettings.defaults.string(forKey: AppSettings.Key.profile).flatMap { $0.isEmpty ? nil : $0 } ?? "seatwatch")
     }
     /// 이 모드의 프로필이 ~/.oci/config 에 있는지
@@ -31,7 +33,7 @@ final class OracleSetup {
             switch self {
             case .login: "브라우저로 로그인"
             case .region: "홈 리전 확인"
-            case .user: "러너 전용 사용자 만들기"
+            case .user: "전용 사용자 만들기 (삭제 권한 없음)"
             case .key: "API 키 만들어 등록"
             case .profile: "설정 파일에 프로필 저장"
             case .network: "네트워크 확인 (없으면 만들기)"
@@ -40,9 +42,15 @@ final class OracleSetup {
         }
     }
     enum StepState { case pending, running, done, skip, error }
-    struct Step { var state: StepState = .pending; var msg = "" }
+    struct Step {
+        var state: StepState = .pending
+        var msg = ""
+    }
 
-    enum Phase: Equatable { case idle, running, finished(ok: Bool, msg: String) }
+    enum Phase: Equatable {
+        case idle, running
+        case finished(ok: Bool, msg: String)
+    }
 
     var phase: Phase = .idle
     var steps: [StepID: Step] = [:]
@@ -92,14 +100,19 @@ final class OracleSetup {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: tool)
         // 러너 모드는 리전을 [seatwatch] 프로필에서 가져온다
-        p.arguments = runner ? ["--runner", "--profile", profile, "--json"]
-                             : ["--region", region, "--profile", profile, "--json"]
+        p.arguments =
+            runner
+            ? ["--runner", "--profile", profile, "--json"]
+            : ["--region", region, "--profile", profile, "--json"]
         let out = Pipe()
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
         out.fileHandleForReading.readabilityHandler = { h in
             let d = h.availableData
-            if d.isEmpty { h.readabilityHandler = nil; return }
+            if d.isEmpty {
+                h.readabilityHandler = nil
+                return
+            }
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.consume(d) } }
         }
         p.terminationHandler = { proc in
@@ -137,15 +150,17 @@ final class OracleSetup {
             let line = buffer[buffer.startIndex..<nl]
             buffer.removeSubrange(buffer.startIndex...nl)
             guard let o = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
-                  let type = o["type"] as? String else { continue }
+                let type = o["type"] as? String
+            else { continue }
             if type == "step", let id = (o["step"] as? String).flatMap(StepID.init(rawValue:)) {
-                let st: StepState = switch o["state"] as? String {
-                case "running": .running
-                case "done": .done
-                case "skip": .skip
-                case "error": .error
-                default: .pending
-                }
+                let st: StepState =
+                    switch o["state"] as? String {
+                    case "running": .running
+                    case "done": .done
+                    case "skip": .skip
+                    case "error": .error
+                    default: .pending
+                    }
                 steps[id] = Step(state: st, msg: o["msg"] as? String ?? "")
                 // 앞 단계 중 아직 대기인 것은 건너뛴 것으로 본다 (예: 이미 연결된 경우 곧바로 verify)
                 for prev in stepIDs.prefix(while: { $0 != id }) where steps[prev]?.state == .pending {
@@ -153,6 +168,8 @@ final class OracleSetup {
                 }
             } else if type == "result" {
                 homeRegion = o["home"] as? String ?? ""
+                // 제한 사용자 키로는 계정 플랜을 못 읽어서, 로그인 세션으로 읽어 온 값을 기억해 둔다
+                if let plan = o["plan"] as? String, !plan.isEmpty, !runner { AppSettings.accountPlan = plan }
                 phase = .finished(ok: o["ok"] as? Bool ?? false, msg: o["msg"] as? String ?? "")
             }
         }
@@ -160,7 +177,7 @@ final class OracleSetup {
 
     private func didExit(_ status: Int32) {
         process = nil
-        if phase == .running { // result 줄 없이 끝남 (취소·오류)
+        if phase == .running {  // result 줄 없이 끝남 (취소·오류)
             phase = .finished(ok: false, msg: "설정이 중간에 멈췄어요 (종료 코드 \(status))")
         }
     }

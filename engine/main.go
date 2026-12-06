@@ -348,7 +348,7 @@ func (e *Engine) provider() (common.ConfigurationProvider, error) {
 	}
 	e.hint = fmt.Sprintf("API 키 설정(%s [%s])과 콘솔에 등록한 공개키를 확인하세요", e.cfg.ConfigFile, e.cfg.Profile)
 	if _, err := os.Stat(e.cfg.ConfigFile); err != nil {
-		return nil, fmt.Errorf("%s 이 없습니다. seatwatch-setup.sh 로 먼저 설정하세요", e.cfg.ConfigFile)
+		return nil, fmt.Errorf("%s 이 없습니다. 앱에서 오라클 계정 연결을 먼저 하세요", e.cfg.ConfigFile)
 	}
 	return common.CustomProfileConfigProvider(e.cfg.ConfigFile, e.cfg.Profile), nil
 }

@@ -75,7 +75,7 @@ func deleteNetwork(t *testing.T, ctx context.Context, vn core.VirtualNetworkClie
 		})
 	}
 	if n.RouteTable != "" {
-		vn.UpdateRouteTable(ctx, core.UpdateRouteTableRequest{RtId: &n.RouteTable,
+		_, _ = vn.UpdateRouteTable(ctx, core.UpdateRouteTableRequest{RtId: &n.RouteTable, // 정리 단계: 실패해도 다음 삭제를 계속
 			UpdateRouteTableDetails: core.UpdateRouteTableDetails{RouteRules: []core.RouteRule{}}})
 	}
 	if n.IGW != "" {

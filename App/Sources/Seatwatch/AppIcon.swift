@@ -18,9 +18,12 @@ enum AppIcon {
     }
 
     private static func write(px: Int, to url: URL) {
-        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8,
-                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-                                         bytesPerRow: 0, bitsPerPixel: 0) else { return }
+        guard
+            let rep = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                bytesPerRow: 0, bitsPerPixel: 0)
+        else { return }
         rep.size = NSSize(width: px, height: px)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
@@ -58,9 +61,10 @@ enum AppIcon {
         let unit = body.width * 0.59 / 18
         // 18 단위 좌표(y 아래로)를 본체 가운데로. 구름은 대략 x 1.5~16.4, y 3.9~14.25 를 차지한다
         let t = NSAffineTransform()
-        let cx = (1.55 + 16.35) / 2, cy = (3.9 + 14.25) / 2
+        let cx = (1.55 + 16.35) / 2
+        let cy = (3.9 + 14.25) / 2
         t.translateX(by: body.midX, yBy: body.midY)
-        t.scaleX(by: unit, yBy: -unit) // y 뒤집기 (SVG 는 아래로, AppKit 은 위로)
+        t.scaleX(by: unit, yBy: -unit)  // y 뒤집기 (SVG 는 아래로, AppKit 은 위로)
         t.translateX(by: -cx, yBy: -cy)
         cloud.transform(using: t as AffineTransform)
         cloud.lineWidth = 1.6 * unit

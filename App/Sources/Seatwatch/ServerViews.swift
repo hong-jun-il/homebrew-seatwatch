@@ -21,8 +21,9 @@ struct CloudGlyph: View {
                 let top = (14.25 - fill * 11.25) * s
                 var clip = ctx
                 clip.clip(to: p)
-                clip.fill(Path(CGRect(x: 0, y: top, width: sz.width, height: sz.height - top)),
-                          with: .color(color.opacity(fillOpacity)))
+                clip.fill(
+                    Path(CGRect(x: 0, y: top, width: sz.width, height: sz.height - top)),
+                    with: .color(color.opacity(fillOpacity)))
             }
             ctx.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: 1.5 * s, lineJoin: .round))
         }
@@ -62,8 +63,9 @@ struct ServerListSection: View {
                         }
                         .transition(.opacity)
                     } else {
-                        ServerRow(p: p, slot: slot, canSearch: canSearch, onOpen: onOpen,
-                                  onExpand: { expanded = slot.id })
+                        ServerRow(
+                            p: p, slot: slot, canSearch: canSearch, onOpen: onOpen,
+                            onExpand: { expanded = slot.id })
                     }
                 }
             }
@@ -113,11 +115,14 @@ private struct ServerRow: View {
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ring, lineWidth: isSearching ? 1 : 0.5))
         .contentShape(RoundedRectangle(cornerRadius: 10))
         .onHover { hovering = $0 && caught != nil }
-        .pointerCursor(caught != nil) // 잡은 서버 줄은 눌러서 8a 로
+        .pointerCursor(caught != nil)  // 잡은 서버 줄은 눌러서 8a 로
         .onTapGesture { if let s = caught { onOpen(s) } }
     }
 
-    private var caught: CloudServer? { if case .caught(let s) = slot.state { return s }; return nil }
+    private var caught: CloudServer? {
+        if case .caught(let s) = slot.state { return s }
+        return nil
+    }
     private var isSearching: Bool { slot.state == .searching }
     private var isIdle: Bool { slot.state == .idle }
 
@@ -274,21 +279,26 @@ struct ServerMonitorPanel: View {
             .padding(.horizontal, 16).padding(.top, 10)
 
             VStack(spacing: 2) {
-                MetricRow(p: p, name: "CPU", basis: "상위 5% 구간", value: metrics?.cpu,
-                          days: metrics?.days.map(\.cpu) ?? [], counts: true)
-                MetricRow(p: p, name: "네트워크", basis: "대역폭 대비", value: metrics?.net,
-                          days: metrics?.days.map(\.net) ?? [], counts: true)
-                MetricRow(p: p, name: "메모리", basis: server?.isMicro == true ? "Micro는 기준에서 빠져요" : "A1만 해당",
-                          value: metrics?.mem, days: metrics?.days.map(\.mem) ?? [], counts: server?.isMicro != true)
+                MetricRow(
+                    p: p, name: "CPU", basis: "상위 5% 구간", value: metrics?.cpu,
+                    days: metrics?.days.map(\.cpu) ?? [], counts: true)
+                MetricRow(
+                    p: p, name: "네트워크", basis: "대역폭 대비", value: metrics?.net,
+                    days: metrics?.days.map(\.net) ?? [], counts: true)
+                MetricRow(
+                    p: p, name: "메모리", basis: server?.isMicro == true ? "Micro는 기준에서 빠져요" : "A1만 해당",
+                    value: metrics?.mem, days: metrics?.days.map(\.mem) ?? [], counts: server?.isMicro != true)
             }
             .padding(.horizontal, 8).padding(.top, 8)
 
-            Text(server?.isMicro == true
-                 ? "CPU와 네트워크가 모두 20% 미만일 때만 회수 대상이에요. 하나만 넘어도 안전해요."
-                 : "세 가지가 모두 20% 미만일 때만 회수 대상이에요. 하나만 넘어도 안전해요.")
-                .font(.system(size: 11)).foregroundStyle(p.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 16).padding(.top, 6)
+            Text(
+                server?.isMicro == true
+                    ? "CPU와 네트워크가 모두 20% 미만일 때만 회수 대상이에요. 하나만 넘어도 안전해요."
+                    : "세 가지가 모두 20% 미만일 때만 회수 대상이에요. 하나만 넘어도 안전해요."
+            )
+            .font(.system(size: 11)).foregroundStyle(p.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 16).padding(.top, 6)
 
             HStack(spacing: 8) {
                 Button(action: copySSH) {
@@ -330,8 +340,11 @@ struct ServerMonitorPanel: View {
                     }
                     .frame(width: 22, height: 22)
                 }
-                .buttonStyle(FillButtonStyle(bg: p.pillBG, fg: p.muted, hover: p.toggleBG.opacity(1.8),
-                                             padH: 0, padV: 0, radius: 11))
+                .buttonStyle(
+                    FillButtonStyle(
+                        bg: p.pillBG, fg: p.muted, hover: p.toggleBG.opacity(1.8),
+                        padH: 0, padV: 0, radius: 11)
+                )
                 .disabled(!can)
                 .opacity(can || loading ? 1 : 0.4)
                 .help(can ? "지표 새로고침" : "30초에 한 번만 새로고침할 수 있어요")

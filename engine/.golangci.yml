@@ -1,0 +1,21 @@
+# golangci-lint v2 설정 (CI: .github/workflows/ci.yml 의 "Go 엔진")
+version: "2"
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bodyclose
+    - misspell
+    - unconvert
+  settings:
+    errcheck:
+      # 화면·로그 출력과 정리(Close)의 오류는 일부러 무시한다 (할 수 있는 일이 없음)
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - (io.Closer).Close
+        - (*os.File).Close
+        - (io.ReadCloser).Close
+formatters:
+  enable:
+    - gofmt

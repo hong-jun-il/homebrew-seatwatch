@@ -14,8 +14,8 @@ TENANCY="$(awk -v p="[$PROFILE]" '$0==p{f=1;next}/^\[/{f=0}f&&/^tenancy/{sub(/^[
 RULE="ALL {instance.id = '$RUNNER_ID'}"
 
 # --- 동적 그룹 (identity domain 테넌시는 기본 도메인에 만든다)
-DOMAIN_URL="$("${O[@]}" iam domain list --compartment-id "$TENANCY" --all 2>/dev/null \
-  | jq -r '[.data[] | select(."display-name" == "Default")][0].url // empty')"
+DOMAIN_URL="$("${O[@]}" iam domain list --compartment-id "$TENANCY" --all 2>/dev/null |
+  jq -r '[.data[] | select(."display-name" == "Default")][0].url // empty')"
 if [ -n "$DOMAIN_URL" ]; then
   EXISTING="$("${O[@]}" identity-domains dynamic-resource-groups list --endpoint "$DOMAIN_URL" \
     --filter "displayName eq \"$NAME\"" --all 2>/dev/null | jq -r '.data.resources[0].id // empty')"

@@ -118,7 +118,9 @@ func TestSSHKeyOrder(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	dir := filepath.Join(home, ".ssh")
-	os.MkdirAll(dir, 0o700)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	find := func() string {
 		e := &Engine{}
 		e.ensureSSHKey(false)
@@ -127,12 +129,17 @@ func TestSSHKeyOrder(t *testing.T) {
 	if got := find(); got != "oci_ed25519.pub" {
 		t.Fatalf("키가 없을 때 = %s, oci_ed25519.pub 여야 함", got)
 	}
-	os.WriteFile(filepath.Join(dir, "id_rsa.pub"), []byte("x"), 0o600)
-	os.WriteFile(filepath.Join(dir, "id_ed25519.pub"), []byte("x"), 0o600)
+	write := func(name string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("id_rsa.pub")
+	write("id_ed25519.pub")
 	if got := find(); got != "id_ed25519.pub" {
 		t.Fatalf("기본 키만 있을 때 = %s, id_ed25519.pub 여야 함", got)
 	}
-	os.WriteFile(filepath.Join(dir, "oci_ed25519.pub"), []byte("x"), 0o600)
+	write("oci_ed25519.pub")
 	if got := find(); got != "oci_ed25519.pub" {
 		t.Fatalf("프로젝트 키도 있을 때 = %s, oci_ed25519.pub 여야 함", got)
 	}

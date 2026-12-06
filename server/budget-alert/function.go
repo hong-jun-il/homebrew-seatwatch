@@ -107,7 +107,7 @@ func newThreshold(ctx context.Context, period string, th float64) (bool, func() 
 	last := -1.0
 	if r, err := obj.NewReader(ctx); err == nil {
 		b, _ := io.ReadAll(r)
-		r.Close()
+		_ = r.Close() // 다 읽었으니 닫기 실패는 상관없다
 		if v, err := strconv.ParseFloat(strings.TrimSpace(string(b)), 64); err == nil {
 			last = v
 		}
@@ -120,7 +120,7 @@ func newThreshold(ctx context.Context, period string, th float64) (bool, func() 
 	save := func() error {
 		w := obj.NewWriter(ctx)
 		if _, err := w.Write([]byte(strconv.FormatFloat(th, 'f', -1, 64))); err != nil {
-			w.Close()
+			_ = w.Close() // 쓰기 오류를 돌려주는 게 우선
 			return err
 		}
 		return w.Close()

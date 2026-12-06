@@ -14,7 +14,7 @@ enum MenuBarIcon {
         case searching(step: Int)
         case paused(step: Int)
         case secured
-        case disconnected   // 원격 러너와 연결이 끊김: 점선 외곽선만 (시안 7c)
+        case disconnected  // 원격 러너와 연결이 끊김: 점선 외곽선만 (시안 7c)
     }
 
     /// 시안의 SVG 좌표계(18×18, y 아래로) 그대로 쓴 구름 외곽선
@@ -43,23 +43,24 @@ enum MenuBarIcon {
             return true
         }
         img.isTemplate = true
-        img.accessibilityDescription = switch kind {
-        case .searching: "Seatwatch: 자리 찾는 중"
-        case .paused: "Seatwatch: 일시정지"
-        case .secured: "Seatwatch: 서버 확보함"
-        case .disconnected: "Seatwatch: 러너 연결 끊김"
-        }
+        img.accessibilityDescription =
+            switch kind {
+            case .searching: "Seatwatch: 자리 찾는 중"
+            case .paused: "Seatwatch: 일시정지"
+            case .secured: "Seatwatch: 서버 확보함"
+            case .disconnected: "Seatwatch: 러너 연결 끊김"
+            }
         cache[kind] = img
         return img
     }
 
     private static func draw(_ kind: Kind) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let ink = NSColor.black // 템플릿 이미지는 알파만 쓰인다
+        let ink = NSColor.black  // 템플릿 이미지는 알파만 쓰인다
 
         if case .paused = kind {
             ctx.setAlpha(pausedAlpha)
-            ctx.beginTransparencyLayer(auxiliaryInfo: nil) // 채움·선을 한 덩어리로 흐리게
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)  // 채움·선을 한 덩어리로 흐리게
         }
         defer { if case .paused = kind { ctx.endTransparencyLayer() } }
 
@@ -108,7 +109,8 @@ enum SVGPath {
     static func parse(_ d: String) -> NSBezierPath {
         let path = NSBezierPath()
         var tokens = tokenize(d)[...]
-        var cur = CGPoint.zero, start = CGPoint.zero
+        var cur = CGPoint.zero
+        var start = CGPoint.zero
         var cmd: Character = "M"
 
         func num() -> CGFloat {
@@ -129,7 +131,7 @@ enum SVGPath {
                 cur = rel ? CGPoint(x: cur.x + p.x, y: cur.y + p.y) : p
                 start = cur
                 path.move(to: cur)
-                cmd = rel ? "l" : "L" // M 뒤에 이어지는 좌표는 선
+                cmd = rel ? "l" : "L"  // M 뒤에 이어지는 좌표는 선
             case "L":
                 let p = CGPoint(x: num(), y: num())
                 cur = rel ? CGPoint(x: cur.x + p.x, y: cur.y + p.y) : p
@@ -143,7 +145,11 @@ enum SVGPath {
                 cur.y = rel ? cur.y + y : y
                 path.line(to: cur)
             case "A":
-                let rx = num(), ry = num(), rot = num(), large = num() != 0, sweep = num() != 0
+                let rx = num()
+                let ry = num()
+                let rot = num()
+                let large = num() != 0
+                let sweep = num() != 0
                 var end = CGPoint(x: num(), y: num())
                 if rel { end = CGPoint(x: cur.x + end.x, y: cur.y + end.y) }
                 appendArc(path, from: cur, to: end, rx: rx, ry: ry, rotation: rot, largeArc: large, sweep: sweep)
@@ -153,7 +159,7 @@ enum SVGPath {
                 cur = start
                 continue
             default:
-                tokens.removeFirst() // 모르는 명령은 건너뛴다
+                tokens.removeFirst()  // 모르는 명령은 건너뛴다
                 continue
             }
             // 숫자가 더 남아 있으면 같은 명령을 되풀이한다 (SVG 의 암묵적 반복)
@@ -161,7 +167,10 @@ enum SVGPath {
         return path
     }
 
-    private enum Token { case command(Character), number(CGFloat) }
+    private enum Token {
+        case command(Character)
+        case number(CGFloat)
+    }
 
     private static func tokenize(_ d: String) -> [Token] {
         var out: [Token] = []
@@ -178,7 +187,7 @@ enum SVGPath {
                 flush()
                 buf = "-"
             } else if ch == "." && buf.contains(".") {
-                flush() // ".35.5" 처럼 붙은 숫자
+                flush()  // ".35.5" 처럼 붙은 숫자
                 buf = "."
             } else if ch == " " || ch == "," {
                 flush()
@@ -191,21 +200,35 @@ enum SVGPath {
     }
 
     /// SVG 타원호(끝점 표기)를 3차 베지어로 근사한다 (SVG 1.1 부록 F.6.5 의 중심 표기 변환).
-    private static func appendArc(_ path: NSBezierPath, from p0: CGPoint, to p1: CGPoint,
-                                  rx rxIn: CGFloat, ry ryIn: CGFloat, rotation deg: CGFloat,
-                                  largeArc: Bool, sweep: Bool) {
-        var rx = abs(rxIn), ry = abs(ryIn)
-        if rx == 0 || ry == 0 || p0 == p1 { path.line(to: p1); return }
-        let phi = deg * .pi / 180, cosP = cos(phi), sinP = sin(phi)
-        let dx = (p0.x - p1.x) / 2, dy = (p0.y - p1.y) / 2
-        let x1 = cosP * dx + sinP * dy, y1 = -sinP * dx + cosP * dy
+    private static func appendArc(
+        _ path: NSBezierPath, from p0: CGPoint, to p1: CGPoint,
+        rx rxIn: CGFloat, ry ryIn: CGFloat, rotation deg: CGFloat,
+        largeArc: Bool, sweep: Bool
+    ) {
+        var rx = abs(rxIn)
+        var ry = abs(ryIn)
+        if rx == 0 || ry == 0 || p0 == p1 {
+            path.line(to: p1)
+            return
+        }
+        let phi = deg * .pi / 180
+        let cosP = cos(phi)
+        let sinP = sin(phi)
+        let dx = (p0.x - p1.x) / 2
+        let dy = (p0.y - p1.y) / 2
+        let x1 = cosP * dx + sinP * dy
+        let y1 = -sinP * dx + cosP * dy
         let lambda = (x1 * x1) / (rx * rx) + (y1 * y1) / (ry * ry)
-        if lambda > 1 { rx *= sqrt(lambda); ry *= sqrt(lambda) }
+        if lambda > 1 {
+            rx *= sqrt(lambda)
+            ry *= sqrt(lambda)
+        }
         let num = rx * rx * ry * ry - rx * rx * y1 * y1 - ry * ry * x1 * x1
         let den = rx * rx * y1 * y1 + ry * ry * x1 * x1
         var coef = sqrt(max(0, num / den))
         if largeArc == sweep { coef = -coef }
-        let cx1 = coef * rx * y1 / ry, cy1 = -coef * ry * x1 / rx
+        let cx1 = coef * rx * y1 / ry
+        let cy1 = -coef * ry * x1 / rx
         let cx = cosP * cx1 - sinP * cy1 + (p0.x + p1.x) / 2
         let cy = sinP * cx1 + cosP * cy1 + (p0.y + p1.y) / 2
 
@@ -222,17 +245,22 @@ enum SVGPath {
         let step = delta / CGFloat(segments)
         let k = 4.0 / 3.0 * tan(step / 4)
         func point(_ t: CGFloat) -> CGPoint {
-            CGPoint(x: cx + rx * cos(t) * cosP - ry * sin(t) * sinP,
-                    y: cy + rx * cos(t) * sinP + ry * sin(t) * cosP)
+            CGPoint(
+                x: cx + rx * cos(t) * cosP - ry * sin(t) * sinP,
+                y: cy + rx * cos(t) * sinP + ry * sin(t) * cosP)
         }
         func deriv(_ t: CGFloat) -> CGPoint {
-            CGPoint(x: -rx * sin(t) * cosP - ry * cos(t) * sinP,
-                    y: -rx * sin(t) * sinP + ry * cos(t) * cosP)
+            CGPoint(
+                x: -rx * sin(t) * cosP - ry * cos(t) * sinP,
+                y: -rx * sin(t) * sinP + ry * cos(t) * cosP)
         }
         var t = theta1
         for i in 0..<segments {
             let t2 = t + step
-            let a = point(t), b = point(t2), da = deriv(t), db = deriv(t2)
+            let a = point(t)
+            let b = point(t2)
+            let da = deriv(t)
+            let db = deriv(t2)
             let c1 = CGPoint(x: a.x + k * da.x, y: a.y + k * da.y)
             let c2 = CGPoint(x: b.x - k * db.x, y: b.y - k * db.y)
             path.curve(to: i == segments - 1 ? p1 : b, controlPoint1: c1, controlPoint2: c2)

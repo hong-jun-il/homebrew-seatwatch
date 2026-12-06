@@ -31,16 +31,25 @@ struct Palette {
     var dotStopped: Color { pick(.hex(0xA09890), .hex(0x7D766E)) }
     var dotFailed: Color { pick(.hex(0xC0533F), .hex(0xF2A397)) }
 
-    var successBG: Color { pick(Color(red: 52/255, green: 168/255, blue: 120/255).opacity(0.16),
-                                Color(red: 80/255, green: 200/255, blue: 150/255).opacity(0.16)) }
+    var successBG: Color {
+        pick(
+            Color(red: 52 / 255, green: 168 / 255, blue: 120 / 255).opacity(0.16),
+            Color(red: 80 / 255, green: 200 / 255, blue: 150 / 255).opacity(0.16))
+    }
     var successText: Color { pick(.hex(0x17583C), .hex(0xA6E6C6)) }
-    var failBG: Color { pick(Color(red: 200/255, green: 80/255, blue: 60/255).opacity(0.13),
-                             Color(red: 230/255, green: 100/255, blue: 80/255).opacity(0.18)) }
+    var failBG: Color {
+        pick(
+            Color(red: 200 / 255, green: 80 / 255, blue: 60 / 255).opacity(0.13),
+            Color(red: 230 / 255, green: 100 / 255, blue: 80 / 255).opacity(0.18))
+    }
     var failText: Color { pick(.hex(0x8F3329), .hex(0xF2A397)) }
 
     // 경고(주황) 카드: 원격 러너 연결 끊김 (시안 7c)
-    var warnBG: Color { pick(Color(red: 220/255, green: 150/255, blue: 40/255).opacity(0.14),
-                             Color(red: 220/255, green: 150/255, blue: 40/255).opacity(0.18)) }
+    var warnBG: Color {
+        pick(
+            Color(red: 220 / 255, green: 150 / 255, blue: 40 / 255).opacity(0.14),
+            Color(red: 220 / 255, green: 150 / 255, blue: 40 / 255).opacity(0.18))
+    }
     var warnText: Color { pick(.hex(0x6E4810), .hex(0xF0C674)) }
     /// 강조 글자(러너 카드 "변경 ›", "+ 원격 러너 추가")
     var accent: Color { pick(.hex(0x2F7A6A), .hex(0x5CC4A8)) }
@@ -52,11 +61,17 @@ struct Palette {
     func code(_ code: String) -> (Color, Color) {
         switch code {
         case "200":
-            return (successText, pick(Color(red: 52/255, green: 168/255, blue: 120/255).opacity(0.18),
-                                      Color(red: 80/255, green: 200/255, blue: 150/255).opacity(0.18)))
+            return (
+                successText,
+                pick(
+                    Color(red: 52 / 255, green: 168 / 255, blue: 120 / 255).opacity(0.18),
+                    Color(red: 80 / 255, green: 200 / 255, blue: 150 / 255).opacity(0.18))
+            )
         case "429", "401":
-            return (pick(.hex(0x8A5A12), .hex(0xF0C674)),
-                    Color(red: 220/255, green: 150/255, blue: 40/255).opacity(dark ? 0.2 : 0.18))
+            return (
+                pick(.hex(0x8A5A12), .hex(0xF0C674)),
+                Color(red: 220 / 255, green: 150 / 255, blue: 40 / 255).opacity(dark ? 0.2 : 0.18)
+            )
         default:
             return (failText, failBG)
         }
@@ -90,7 +105,9 @@ enum Fmt {
     }
 
     static func duration(_ t: TimeInterval) -> String {
-        let s = max(0, Int(t)), h = s / 3600, m = (s / 60) % 60
+        let s = max(0, Int(t))
+        let h = s / 3600
+        let m = (s / 60) % 60
         if h > 0 { return "\(h)시간 \(m)분" }
         if m > 0 { return "\(m)분" }
         return "\(s)초"
@@ -113,7 +130,7 @@ enum Fmt {
     static func location(_ c: EngineConfig) -> String {
         guard !c.region.isEmpty else { return "준비 중" }
         let name = regionNames[c.region] ?? c.region
-        let ad = c.ad.split(separator: "-").suffix(2).joined(separator: "-")   // ...-AD-1 → AD-1
+        let ad = c.ad.split(separator: "-").suffix(2).joined(separator: "-")  // ...-AD-1 → AD-1
         return ad.isEmpty ? name : "\(name) · \(ad)"
     }
 

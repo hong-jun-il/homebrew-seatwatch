@@ -1,5 +1,5 @@
 // Package ocisetup 은 "오라클 계정 연결" 마법사를 oci-cli·jq·openssl 없이 Go 로 한다.
-// seatwatch-setup.sh 와 같은 단계·같은 JSON 진행 형식을 쓴다 (앱이 그대로 읽는다).
+// 단계마다 한 줄 JSON 진행 상황을 내고, 앱이 그대로 읽는다.
 //
 //	login → region → (러너: user) → key → profile → network → verify
 package ocisetup
@@ -26,11 +26,12 @@ import (
 	"github.com/oracle/oci-go-sdk/v65/common"
 	"github.com/oracle/oci-go-sdk/v65/core"
 	"github.com/oracle/oci-go-sdk/v65/identity"
+	"github.com/oracle/oci-go-sdk/v65/ospgateway"
 
 	"seatwatch/engine/ocilogin"
 )
 
-// Options 는 seatwatch-setup.sh 의 옵션과 같다.
+// Options 는 마법사 옵션 (cmd/seatwatch-setup 의 플래그).
 type Options struct {
 	Region    string
 	Profile   string // 기본 seatwatch (러너: seatwatch-runner)
@@ -54,6 +55,8 @@ type Event struct {
 	Msg   string `json:"msg"`
 	OK    *bool  `json:"ok,omitempty"`
 	Home  string `json:"home,omitempty"`
+	// Plan 은 계정 플랜 (FREE_TIER, PAYG …). 제한 사용자 키로는 못 읽어서 로그인 세션으로 한 번 읽어 둔다.
+	Plan string `json:"plan,omitempty"`
 }
 
 type runner struct {
@@ -61,6 +64,7 @@ type runner struct {
 	emit func(Event)
 	cur  string
 	home string
+	plan string
 
 	sess    *ocilogin.Session
 	prov    common.ConfigurationProvider
@@ -124,7 +128,7 @@ func Run(ctx context.Context, o Options, emit func(Event)) error {
 		}
 		emit(Event{Type: "step", Step: step, State: "error", Msg: msg})
 	}
-	emit(Event{Type: "result", OK: &ok, Msg: msg, Home: r.home})
+	emit(Event{Type: "result", OK: &ok, Msg: msg, Home: r.home, Plan: r.plan})
 	return err
 }
 
@@ -200,14 +204,19 @@ func (r *runner) run(ctx context.Context) (string, error) {
 	}
 	r.step("region", "done", "홈 리전 "+r.home)
 
-	// 2-1. 러너 전용 사용자
+	r.plan = r.accountPlan(ctx)
+
+	// 2-1. 전용 제한 사용자: 관리자(로그인한 본인) 키는 만들지 않는다.
+	// 앱·러너 모두 서버 만들기·조회만 되고 삭제는 못 하는 사용자의 키로 돈다.
+	spec := appUser
 	if o.Runner {
-		r.step("user", "running", "러너 전용 사용자를 준비하고 있어요")
-		if _, err := r.runnerUser(ctx, runnerUserName, runnerGroupName); err != nil {
-			return "", err
-		}
-		r.step("user", "done", "러너 전용 사용자를 준비했어요 (서버 만들기만 가능, 삭제 불가)")
+		spec = runnerUser
 	}
+	r.step("user", "running", spec.label+"를 준비하고 있어요")
+	if _, err := r.limitedUser(ctx, spec); err != nil {
+		return "", err
+	}
+	r.step("user", "done", spec.label+"를 준비했어요 (서버 만들기·조회만 가능, 삭제 불가)")
 
 	// 3. 키
 	r.step("key", "running", "API 키를 만들어 등록하고 있어요")
@@ -266,11 +275,8 @@ func (r *runner) authOK(ctx context.Context) bool {
 	}
 	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	if r.o.Runner { // 러너 사용자는 권한이 좁아서 가용 도메인 조회로 확인
-		_, err = c.ListAvailabilityDomains(cctx, identity.ListAvailabilityDomainsRequest{CompartmentId: &ten})
-	} else {
-		_, err = c.ListRegionSubscriptions(cctx, identity.ListRegionSubscriptionsRequest{TenancyId: &ten})
-	}
+	// 앱·러너 사용자 모두 권한이 좁아서 가용 도메인 조회로 확인한다
+	_, err = c.ListAvailabilityDomains(cctx, identity.ListAvailabilityDomainsRequest{CompartmentId: &ten})
 	return err == nil
 }
 
@@ -300,29 +306,58 @@ func (r *runner) makeKey(ctx context.Context) (string, error) {
 	if err := os.WriteFile(r.keyPath, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}), 0o600); err != nil {
 		return "", err
 	}
-	os.WriteFile(r.pubPath, pubPEM, 0o644)
+	if err := os.WriteFile(r.pubPath, pubPEM, 0o644); err != nil {
+		_ = os.Remove(r.keyPath)
+		return "", err
+	}
 	pub := string(pubPEM)
 	res, err := r.id.UploadApiKey(ctx, identity.UploadApiKeyRequest{UserId: &r.userID,
 		CreateApiKeyDetails: identity.CreateApiKeyDetails{Key: &pub}})
 	if err != nil || res.Fingerprint == nil {
-		os.Remove(r.keyPath)
-		os.Remove(r.pubPath)
+		_ = os.Remove(r.keyPath) // 등록 실패: 쓸모없는 키 파일 정리 (없어도 상관없음)
+		_ = os.Remove(r.pubPath)
 		return "", fail("공개키를 등록하지 못했어요")
 	}
 	return *res.Fingerprint, nil
 }
 
-// ---------- 러너 전용 사용자 (ID 도메인 SCIM) ----------
+// ---------- 전용 제한 사용자 (ID 도메인 SCIM) ----------
 
-const (
-	runnerUserName  = "seatwatch-runner"
-	runnerGroupName = "seatwatch-runners"
+// userSpec 은 만들 제한 사용자·그룹·정책.
+type userSpec struct {
+	label, user, group, family, desc, policyDesc string
+	// statements 의 %s 자리에 그룹 이름이 들어간다
+	statements []string
+}
+
+// 서버 만들기·디스크·네트워크 사용만 (인스턴스 삭제는 막는다)
+var launchOnly = []string{
+	"Allow group %s to manage instance-family in tenancy where request.permission != 'INSTANCE_DELETE'",
+	"Allow group %s to use volume-family in tenancy",
+	"Allow group %s to use virtual-network-family in tenancy",
+	"Allow group %s to inspect compartments in tenancy",
+}
+
+var (
+	// 원격 러너: 서버 만들기만
+	runnerUser = userSpec{
+		label: "러너 전용 사용자", user: "seatwatch-runner", group: "seatwatch-runners", family: "Runner",
+		desc: "Seatwatch runner - API key only, launch instances", policyDesc: "Seatwatch runner: launch Always Free instances (no delete)",
+		statements: launchOnly,
+	}
+	// 맥 앱: 서버 만들기 + 회수 지표(모니터링) 읽기
+	appUser = userSpec{
+		label: "앱 전용 사용자", user: "seatwatch-app", group: "seatwatch-app", family: "App",
+		desc: "Seatwatch app - API key only, launch instances and read metrics", policyDesc: "Seatwatch app: launch Always Free instances (no delete), read metrics",
+		statements: append(append([]string{}, launchOnly...), "Allow group %s to read metrics in tenancy"),
+	}
 )
 
 // RunnerIDs 는 러너 전용 사용자 준비로 만들거나 찾은 것들 (테스트에서 지울 때 쓴다).
 type RunnerIDs struct{ Domain, GroupID, UserID, UserOCID, PolicyID string }
 
-func (r *runner) runnerUser(ctx context.Context, userName, groupName string) (ids RunnerIDs, err error) {
+func (r *runner) limitedUser(ctx context.Context, spec userSpec) (ids RunnerIDs, err error) {
+	userName, groupName := spec.user, spec.group
 	ten := r.sess.Tenancy
 	doms, err := r.id.ListDomains(ctx, identity.ListDomainsRequest{CompartmentId: &ten, DisplayName: common.String("Default")})
 	if err != nil || len(doms.Items) == 0 || doms.Items[0].Url == nil {
@@ -365,16 +400,14 @@ func (r *runner) runnerUser(ctx context.Context, userName, groupName string) (id
 	if len(pols.Items) > 0 {
 		ids.PolicyID = *pols.Items[0].Id
 	} else {
-		g := groupName
+		statements := make([]string, len(spec.statements))
+		for i, st := range spec.statements {
+			statements[i] = fmt.Sprintf(st, groupName)
+		}
 		pol, err := r.id.CreatePolicy(ctx, identity.CreatePolicyRequest{CreatePolicyDetails: identity.CreatePolicyDetails{
-			CompartmentId: &ten, Name: common.String(g),
-			Description: common.String("Seatwatch runner: launch Always Free instances (no delete)"),
-			Statements: []string{
-				"Allow group " + g + " to manage instance-family in tenancy where request.permission != 'INSTANCE_DELETE'",
-				"Allow group " + g + " to use volume-family in tenancy",
-				"Allow group " + g + " to use virtual-network-family in tenancy",
-				"Allow group " + g + " to inspect compartments in tenancy",
-			}}})
+			CompartmentId: &ten, Name: common.String(groupName),
+			Description: common.String(spec.policyDesc),
+			Statements:  statements}})
 		if err != nil {
 			return ids, fail("정책을 만들지 못했어요 (계정 관리자 권한이 필요해요)")
 		}
@@ -398,19 +431,19 @@ func (r *runner) runnerUser(ctx context.Context, userName, groupName string) (id
 		body := map[string]any{
 			"schemas":     []string{"urn:ietf:params:scim:schemas:core:2.0:User"},
 			"userName":    userName,
-			"name":        map[string]string{"givenName": "Seatwatch", "familyName": "Runner"},
-			"description": "Seatwatch runner - API key only, launch instances",
+			"name":        map[string]string{"givenName": "Seatwatch", "familyName": spec.family},
+			"description": spec.desc,
 		}
 		if me, err := r.id.GetUser(ctx, identity.GetUserRequest{UserId: &r.sess.User}); err == nil && me.Email != nil && *me.Email != "" {
 			body["emails"] = []map[string]any{{"value": *me.Email, "type": "work", "primary": true}}
 		}
 		if err := r.scim(ctx, "POST", base+"/admin/v1/Users", body, &u); err != nil || u.OCID == "" {
-			return ids, fail("러너 전용 사용자를 만들지 못했어요")
+			return ids, fail("%s를 만들지 못했어요", spec.label)
 		}
 	}
 	ids.UserID, ids.UserOCID = u.ID, u.OCID
 	// 그룹에 넣기 (이미 있으면 오류가 나도 무시)
-	r.scim(ctx, "PATCH", base+"/admin/v1/Groups/"+gid, map[string]any{
+	_ = r.scim(ctx, "PATCH", base+"/admin/v1/Groups/"+gid, map[string]any{
 		"schemas":    []string{"urn:ietf:params:scim:api:messages:2.0:PatchOp"},
 		"Operations": []map[string]any{{"op": "add", "path": "members", "value": []map[string]string{{"value": u.ID, "type": "User"}}}},
 	}, nil)
@@ -422,9 +455,9 @@ func (r *runner) runnerUser(ctx context.Context, userName, groupName string) (id
 			CanUseApiKeys: &t, CanUseConsolePassword: &f, CanUseAuthTokens: &f, CanUseCustomerSecretKeys: &f,
 			CanUseSmtpCredentials: &f, CanUseDBCredentials: &f, CanUseOAuth2ClientCredentials: &f,
 		}}); err != nil {
-		return ids, fail("러너 사용자 권한을 설정하지 못했어요")
+		return ids, fail("%s 권한을 설정하지 못했어요", spec.label)
 	}
-	r.userID = u.OCID // 아래 키·프로필은 러너 사용자 기준
+	r.userID = u.OCID // 아래 키·프로필은 이 제한 사용자 기준
 	return ids, nil
 }
 
@@ -605,4 +638,19 @@ func appendProfile(path, profile string, kv map[string]string) error {
 		fmt.Fprintf(f, "%s=%s\n", k, kv[k])
 	}
 	return os.Chmod(path, 0o600)
+}
+
+// accountPlan 은 계정 플랜(FREE_TIER, PAYG …)을 로그인 세션으로 읽는다. 못 읽으면 빈 값.
+// 구독 조회는 홈 리전에만 있다.
+func (r *runner) accountPlan(ctx context.Context) string {
+	sc, err := ospgateway.NewSubscriptionServiceClientWithConfigurationProvider(r.prov)
+	if err != nil {
+		return ""
+	}
+	sc.SetRegion(r.home)
+	res, err := sc.ListSubscriptions(ctx, ospgateway.ListSubscriptionsRequest{OspHomeRegion: &r.home, CompartmentId: &r.sess.Tenancy})
+	if err != nil || len(res.Items) == 0 {
+		return ""
+	}
+	return string(res.Items[0].PlanType)
 }

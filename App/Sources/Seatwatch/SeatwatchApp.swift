@@ -8,7 +8,7 @@ struct SeatwatchApp: App {
 
     init() {
         AppSettings.register()
-        MainActor.assumeIsolated { Runners.migrate() } // 예전에 defaults 로만 켠 원격 러너를 목록에 올림
+        MainActor.assumeIsolated { Runners.migrate() }  // 예전에 defaults 로만 켠 원격 러너를 목록에 올림
     }
 
     var body: some Scene {
@@ -42,7 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var sigterm: DispatchSourceSignal?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)   // Dock 아이콘 없이 메뉴 막대에만
+        NSApp.setActivationPolicy(.accessory)  // Dock 아이콘 없이 메뉴 막대에만
         // `kill` / 로그아웃으로 종료될 때도 엔진을 같이 끈다 (안 그러면 엔진이 고아로 남는다)
         signal(SIGTERM, SIG_IGN)
         let src = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
@@ -92,8 +92,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // SEATWATCH_PREVIEW_SCREEN=runners 면 러너 선택 화면으로 연다
             let start: PopoverView.Screen? = ProcessInfo.processInfo.environment["SEATWATCH_PREVIEW_SCREEN"] == "runners" ? .runners : nil
             let host = NSHostingView(rootView: PopoverView(start: start).environment(EngineController.shared))
-            let w = NSWindow(contentRect: NSRect(x: 200 + i * 360, y: 300, width: 320, height: 480),
-                             styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+            let w = NSWindow(
+                contentRect: NSRect(x: 200 + i * 360, y: 300, width: 320, height: 480),
+                styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
             w.title = "Seatwatch 미리보기 · \(title)"
             w.appearance = NSAppearance(named: appearance)
             w.isReleasedWhenClosed = false

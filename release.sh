@@ -11,7 +11,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 V="${1:?사용법: ./release.sh <버전>  예: ./release.sh 0.1.0}"
-[[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "버전은 0.1.0 같은 모양이어야 합니다: $V"; exit 1; }
+[[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+  echo "버전은 0.1.0 같은 모양이어야 합니다: $V"; exit 1
+}
 
 # 커밋한 그대로를 빌드해야 릴리스와 코드가 맞는다 (리허설은 ALLOW_DIRTY=1)
 if [ "${ALLOW_DIRTY:-0}" != "1" ] && ! git diff --quiet HEAD -- . ':!Casks/seatwatch.rb'; then
@@ -19,7 +21,9 @@ if [ "${ALLOW_DIRTY:-0}" != "1" ] && ! git diff --quiet HEAD -- . ':!Casks/seatw
   exit 1
 fi
 
-(cd engine && go test ./... >/dev/null) || { echo "엔진 테스트가 실패했습니다"; exit 1; }
+(cd engine && go test ./... >/dev/null) || {
+  echo "엔진 테스트가 실패했습니다"; exit 1
+}
 VERSION="$V" ./build.sh
 
 ZIP="build/Seatwatch-$V.zip"

@@ -8,12 +8,14 @@ cd "$(dirname "$0")"
 PID="${1:?사용법: deploy.sh <GCP 프로젝트 ID>}"
 REGION="${REGION:-us-west1}"
 HOOK="${DISCORD_WEBHOOK_URL:-$(defaults read seatwatch discordWebhook 2>/dev/null || defaults read local.seatwatch discordWebhook 2>/dev/null || true)}"
-[ -n "$HOOK" ] || { echo "디스코드 웹후크가 없습니다"; exit 1; }
+[ -n "$HOOK" ] || {
+  echo "디스코드 웹후크가 없습니다"; exit 1
+}
 
 ENV_FILE="$(mktemp)"
 chmod 600 "$ENV_FILE"
 trap 'rm -f "$ENV_FILE"' EXIT
-printf 'DISCORD_WEBHOOK_URL: "%s"\nSTATE_BUCKET: "%s"\n' "$HOOK" "$PID-state" > "$ENV_FILE"
+printf 'DISCORD_WEBHOOK_URL: "%s"\nSTATE_BUCKET: "%s"\n' "$HOOK" "$PID-state" >"$ENV_FILE"
 
 for i in 1 2 3 4 5; do
   out="$(gcloud functions deploy seatwatch-budget-alert --gen2 --region="$REGION" --runtime="${RUNTIME:-go127}" \

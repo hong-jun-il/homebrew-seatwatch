@@ -1,5 +1,5 @@
 // seatwatch-setup: "오라클 계정 연결" 마법사 (oci-cli·jq·openssl 필요 없음).
-// seatwatch-setup.sh 와 같은 옵션·같은 --json 출력이라 앱은 실행 파일만 바꿔 쓴다.
+// 앱(OracleSetup.swift)이 --json 출력을 읽어 진행 상황을 그린다.
 package main
 
 import (
@@ -32,7 +32,7 @@ func main() {
 	enc.SetEscapeHTML(false)
 	err := ocisetup.Run(ctx, o, func(e ocisetup.Event) {
 		if *jsonOut {
-			enc.Encode(e)
+			_ = enc.Encode(e) // stdout 이 닫히면 앱이 이미 끝난 것이라 할 일이 없다
 			return
 		}
 		switch {

@@ -6,7 +6,12 @@ struct PopoverView: View {
     @Environment(EngineController.self) private var engine
     @Environment(\.colorScheme) private var scheme
     /// 설정·러너 화면은 새 창 대신 팝오버 안에서 화면을 바꿔 보여 준다
-    enum Screen: Equatable { case main, settings, runners, addRunner, editRunner(RemoteRunner), oracleConnect, monitor(String) }
+    enum Screen: Equatable {
+        case main, settings, runners, addRunner
+        case editRunner(RemoteRunner)
+        case oracleConnect
+        case monitor(String)
+    }
     @State private var screen: Screen
 
     init(startInSettings: Bool = false, start: Screen? = nil) {
@@ -21,9 +26,11 @@ struct PopoverView: View {
                 SettingsPanel(p: p, onBack: { screen = .main }, onConnectOracle: { screen = .oracleConnect })
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             case .runners:
-                RunnerPanel(p: p, onBack: { screen = .main }, onAdd: { screen = .addRunner },
-                            onEdit: { screen = .editRunner($0) })
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                RunnerPanel(
+                    p: p, onBack: { screen = .main }, onAdd: { screen = .addRunner },
+                    onEdit: { screen = .editRunner($0) }
+                )
+                .transition(.move(edge: .trailing).combined(with: .opacity))
             case .addRunner:
                 AddRunnerPanel(p: p, onBack: { screen = .runners }, onAdded: { screen = .runners })
                     .transition(.move(edge: .trailing).combined(with: .opacity))
@@ -83,9 +90,12 @@ private struct SettingsPanel: View {
                         }
                         .foregroundStyle(p.muted)
                     }
-                    .buttonStyle(FillButtonStyle(bg: .clear, fg: p.muted, hover: p.ghostHover,
-                                                 font: .system(size: 12), padH: 8, padV: 5, radius: 6))
-                    .keyboardShortcut(.cancelAction) // esc 로도 돌아가기
+                    .buttonStyle(
+                        FillButtonStyle(
+                            bg: .clear, fg: p.muted, hover: p.ghostHover,
+                            font: .system(size: 12), padH: 8, padV: 5, radius: 6)
+                    )
+                    .keyboardShortcut(.cancelAction)  // esc 로도 돌아가기
                     Spacer()
                 }
             }
@@ -164,51 +174,51 @@ private struct RunningBody: View {
             }
 
             Group {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(Fmt.clock(engine.elapsed))
-                    .font(.system(size: 46, weight: .thin)).monospacedDigit().kerning(-0.9)
-                    .lineLimit(1)
-                Text(startCaption).font(.system(size: 11)).foregroundStyle(p.secondary)
-            }
-            .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 2)
-
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(p.track)
-                    Capsule().fill(p.fill).frame(width: geo.size.width * engine.nextProgress)
-                        .animation(.linear(duration: 1), value: engine.nextProgress)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(Fmt.clock(engine.elapsed))
+                        .font(.system(size: 46, weight: .thin)).monospacedDigit().kerning(-0.9)
+                        .lineLimit(1)
+                    Text(startCaption).font(.system(size: 11)).foregroundStyle(p.secondary)
                 }
-            }
-            .frame(height: 2)
-            .padding(.horizontal, 16).padding(.top, 14)
+                .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 2)
 
-            HStack(alignment: .top) {
-                Stat(p: p, label: "시도", value: engine.attempts.formatted(), size: 14)
-                Spacer()
-                Stat(p: p, label: "다음 시도", value: engine.secondsToNext.map { "\($0)초" } ?? "—", size: 14)
-                Spacer()
-                Stat(p: p, label: "스펙", value: Fmt.spec(engine.config), size: 12.5)
-            }
-            .padding(.horizontal, 16).padding(.top, 10)
-
-            // 서버 목록 (시안 2a): 잡은 서버·찾는 중·빈 자리
-            ServerListSection(p: p, onOpen: onOpenServer)
-
-            VStack(spacing: 0) {
-                if engine.logs.isEmpty {
-                    Text(engine.phase == .preparing ? "오라클 설정을 확인하고 있어요…" : "아직 시도 기록이 없어요")
-                        .font(.system(size: 11.5)).foregroundStyle(p.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 8).padding(.vertical, 5)
-                } else {
-                    ForEach(engine.logs.prefix(4)) { LogRow(p: p, entry: $0) }
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(p.track)
+                        Capsule().fill(p.fill).frame(width: geo.size.width * engine.nextProgress)
+                            .animation(.linear(duration: 1), value: engine.nextProgress)
+                    }
                 }
+                .frame(height: 2)
+                .padding(.horizontal, 16).padding(.top, 14)
+
+                HStack(alignment: .top) {
+                    Stat(p: p, label: "시도", value: engine.attempts.formatted(), size: 14)
+                    Spacer()
+                    Stat(p: p, label: "다음 시도", value: engine.secondsToNext.map { "\($0)초" } ?? "—", size: 14)
+                    Spacer()
+                    Stat(p: p, label: "스펙", value: Fmt.spec(engine.config), size: 12.5)
+                }
+                .padding(.horizontal, 16).padding(.top, 10)
+
+                // 서버 목록 (시안 2a): 잡은 서버·찾는 중·빈 자리
+                ServerListSection(p: p, onOpen: onOpenServer)
+
+                VStack(spacing: 0) {
+                    if engine.logs.isEmpty {
+                        Text(engine.phase == .preparing ? "오라클 설정을 확인하고 있어요…" : "아직 시도 기록이 없어요")
+                            .font(.system(size: 11.5)).foregroundStyle(p.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 8).padding(.vertical, 5)
+                    } else {
+                        ForEach(engine.logs.prefix(4)) { LogRow(p: p, entry: $0) }
+                    }
+                }
+                .padding(4)
+                .background(p.logBG, in: RoundedRectangle(cornerRadius: 10))
+                .padding(.horizontal, 8).padding(.top, 14)
             }
-            .padding(4)
-            .background(p.logBG, in: RoundedRectangle(cornerRadius: 10))
-            .padding(.horizontal, 8).padding(.top, 14)
-            }
-            .opacity(down ? 0.45 : 1) // 끊긴 동안은 마지막으로 확인한 수치를 흐리게 (시안 7c)
+            .opacity(down ? 0.45 : 1)  // 끊긴 동안은 마지막으로 확인한 수치를 흐리게 (시안 7c)
 
             if down {
                 VStack(spacing: 6) {
@@ -216,32 +226,34 @@ private struct RunningBody: View {
                         Text("다시 연결").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(FillButtonStyle(bg: p.primaryBG, fg: p.primaryText, hover: p.primaryBG.opacity(0.88), padV: 8))
-                    Button { engine.switchRunner(to: nil) } label: {
+                    Button {
+                        engine.switchRunner(to: nil)
+                    } label: {
                         Text("이 맥에서 이어서 찾기").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(FillButtonStyle(bg: p.toggleBG, fg: p.text, hover: p.toggleBG.opacity(1.7), padV: 8))
                 }
                 .padding(.horizontal, 12).padding(.top, 18).padding(.bottom, 12)
             } else {
-            HStack(spacing: 8) {
-                Button(action: engine.toggle) {
-                    // 누른 즉시 로딩: 실제로 멈추거나 시작될 때까지 돈다
-                    ZStack {
-                        // 글자 자리는 그대로 두고(버튼 높이 유지) 기다리는 동안엔 스피너만
-                        Text(toggleLabel).font(.system(size: 12, weight: .semibold))
-                            .opacity(engine.toggleWait == nil ? 1 : 0)
-                        if engine.toggleWait != nil {
-                            ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14)
+                HStack(spacing: 8) {
+                    Button(action: engine.toggle) {
+                        // 누른 즉시 로딩: 실제로 멈추거나 시작될 때까지 돈다
+                        ZStack {
+                            // 글자 자리는 그대로 두고(버튼 높이 유지) 기다리는 동안엔 스피너만
+                            Text(toggleLabel).font(.system(size: 12, weight: .semibold))
+                                .opacity(engine.toggleWait == nil ? 1 : 0)
+                            if engine.toggleWait != nil {
+                                ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14)
+                            }
                         }
+                        .frame(maxWidth: .infinity)
                     }
-                    .frame(maxWidth: .infinity)
+                    .buttonStyle(FillButtonStyle(bg: p.toggleBG, fg: p.text, hover: p.toggleBG.opacity(1.7)))
+                    .disabled(engine.toggleWait != nil)
+                    GhostButton(p: p, title: "설정", action: onSettings)
+                    GhostButton(p: p, title: "종료") { quitApp() }
                 }
-                .buttonStyle(FillButtonStyle(bg: p.toggleBG, fg: p.text, hover: p.toggleBG.opacity(1.7)))
-                .disabled(engine.toggleWait != nil)
-                GhostButton(p: p, title: "설정", action: onSettings)
-                GhostButton(p: p, title: "종료") { quitApp() }
-            }
-            .padding(12)
+                .padding(12)
             }
         }
     }
@@ -328,9 +340,15 @@ private struct SuccessBody: View {
                         Text(info.ip.isEmpty ? "확인 중…" : info.ip)
                             .font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled)
                     }
-                    GridRow { Text("스펙").foregroundStyle(p.secondary); Text(Fmt.spec(engine.config)) }
+                    GridRow {
+                        Text("스펙").foregroundStyle(p.secondary)
+                        Text(Fmt.spec(engine.config))
+                    }
                     if let created = info.createdAt {
-                        GridRow { Text("생성").foregroundStyle(p.secondary); Text(Fmt.hm(created)) }
+                        GridRow {
+                            Text("생성").foregroundStyle(p.secondary)
+                            Text(Fmt.hm(created))
+                        }
                     }
                 }
                 .font(.system(size: 11.5))
@@ -345,9 +363,11 @@ private struct SuccessBody: View {
                     .lineLimit(1).truncationMode(.head)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button(copied ? "복사됨" : "복사") { copy() }
-                    .buttonStyle(FillButtonStyle(bg: p.copyBG, fg: p.text, hover: p.copyBG.opacity(1.25),
-                                                 font: .system(size: 11.5, weight: .semibold),
-                                                 padH: 10, padV: 4, radius: 6))
+                    .buttonStyle(
+                        FillButtonStyle(
+                            bg: p.copyBG, fg: p.text, hover: p.copyBG.opacity(1.25),
+                            font: .system(size: 11.5, weight: .semibold),
+                            padH: 10, padV: 4, radius: 6))
             }
             .padding(.leading, 12).padding([.trailing, .vertical], 6)
             .background(p.sshBG, in: RoundedRectangle(cornerRadius: 10))
@@ -431,8 +451,10 @@ struct GhostButton: View {
         Button(action: action) {
             Text(title).font(.system(size: 12)).foregroundStyle(p.muted)
         }
-        .buttonStyle(FillButtonStyle(bg: .clear, fg: p.muted, hover: p.ghostHover,
-                                     font: .system(size: 12), padH: 12, padV: 7))
+        .buttonStyle(
+            FillButtonStyle(
+                bg: .clear, fg: p.muted, hover: p.ghostHover,
+                font: .system(size: 12), padH: 12, padV: 7))
     }
 }
 
@@ -449,7 +471,7 @@ private struct HoverBox<Content: View>: View {
             .background(hovering && isEnabled ? hover : normal, in: RoundedRectangle(cornerRadius: radius))
             .contentShape(RoundedRectangle(cornerRadius: radius))
             .onHover { hovering = $0 }
-            .pointerCursor() // 누를 수 있는 버튼에만 손가락 커서 (Cursor.swift)
+            .pointerCursor()  // 누를 수 있는 버튼에만 손가락 커서 (Cursor.swift)
     }
 }
 

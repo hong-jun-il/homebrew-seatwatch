@@ -40,11 +40,11 @@ struct InstanceInfo: Equatable {
 }
 
 enum Phase: Equatable {
-    case idle        // 아직 시작 안 함
-    case preparing   // 엔진이 설정을 읽는 중
-    case running     // 자리 찾는 중
-    case paused      // 사용자가 일시정지
-    case success     // 서버 확보
+    case idle  // 아직 시작 안 함
+    case preparing  // 엔진이 설정을 읽는 중
+    case running  // 자리 찾는 중
+    case paused  // 사용자가 일시정지
+    case success  // 서버 확보
     case failed(String)
 }
 
@@ -68,7 +68,7 @@ final class EngineController {
         let done: Bool
         switch (w, phase) {
         case (.pausing, .paused), (.pausing, .idle), (.pausing, .failed), (.pausing, .success),
-             (.resuming, .running), (.resuming, .failed), (.resuming, .success):
+            (.resuming, .running), (.resuming, .failed), (.resuming, .success):
             done = true
         default:
             done = false
@@ -175,7 +175,10 @@ final class EngineController {
 
     func start() {
         isRemote = !AppSettings.remoteHost.isEmpty
-        if isRemote { connectRemote(); return }
+        if isRemote {
+            connectRemote()
+            return
+        }
         guard process == nil, phase != .success else { return }
         stopping = false
         lastError = nil
@@ -185,7 +188,7 @@ final class EngineController {
         phase = .preparing
         let start = Date()
         if firstStart == nil { firstStart = start }
-        if runStart == nil { runStart = start } // 설정 적용으로 엔진만 갈아 끼울 때는 시계를 이어서 센다
+        if runStart == nil { runStart = start }  // 설정 적용으로 엔진만 갈아 끼울 때는 시계를 이어서 센다
 
         guard let engine = Self.enginePath() else {
             fail("엔진(seatwatch-engine)을 찾지 못했어요")
@@ -203,7 +206,7 @@ final class EngineController {
         env["SEATWATCH_PARENT_CHECK"] = "1"
         env["SUPPRESS_LABEL_WARNING"] = "True"
         env.merge(AppSettings.engineEnvironment) { _, new in new }
-        env.merge(target.environment) { _, new in new } // ARM / AMD Micro
+        env.merge(target.environment) { _, new in new }  // ARM / AMD Micro
         p.environment = env
         attach(p)
     }
@@ -226,10 +229,12 @@ final class EngineController {
     }
 
     static func sshArgs() -> [String] {
-        ["-i", AppSettings.remoteKey,
-         "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
-         "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3",
-         AppSettings.remoteHost]
+        [
+            "-i", AppSettings.remoteKey,
+            "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
+            "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3",
+            AppSettings.remoteHost,
+        ]
     }
 
     /// 지금 바로 다시 연결 (시안 7c "다시 연결")
@@ -250,7 +255,7 @@ final class EngineController {
         if sameRunner && (process != nil || pendingRestart != nil) { return }
         let resumeAt = max(Date(), nextAt ?? Date())
 
-        if isRemote && !sameRunner { remoteRun("sudo systemctl stop seatwatch") } // 이전 원격 러너 멈춤
+        if isRemote && !sameRunner { remoteRun("sudo systemctl stop seatwatch") }  // 이전 원격 러너 멈춤
         pendingRestart?.cancel()
         reconnect?.cancel()
         stopping = true
@@ -261,14 +266,14 @@ final class EngineController {
         Runners.setActive(runner)
         if phase != .success {
             phase = .running
-            nextAt = resumeAt // 기다리는 동안 "다음 시도" 카운트다운이 보이게
+            nextAt = resumeAt  // 기다리는 동안 "다음 시도" 카운트다운이 보이게
         }
         let work = DispatchWorkItem {
             MainActor.assumeIsolated {
                 let e = EngineController.shared
                 e.pendingRestart = nil
                 if !AppSettings.remoteHost.isEmpty {
-                    e.remoteRun("sudo systemctl start seatwatch") // 멈춰 있던 원격 엔진을 켠다
+                    e.remoteRun("sudo systemctl start seatwatch")  // 멈춰 있던 원격 엔진을 켠다
                 }
                 e.start()
             }
@@ -290,17 +295,24 @@ final class EngineController {
 
     private func attach(_ p: Process) {
 
-        let out = Pipe(), err = Pipe()
+        let out = Pipe()
+        let err = Pipe()
         p.standardOutput = out
         p.standardError = err
         out.fileHandleForReading.readabilityHandler = { h in
             let data = h.availableData
-            if data.isEmpty { h.readabilityHandler = nil; return }
+            if data.isEmpty {
+                h.readabilityHandler = nil
+                return
+            }
             DispatchQueue.main.async { MainActor.assumeIsolated { EngineController.shared.consume(data) } }
         }
         err.fileHandleForReading.readabilityHandler = { h in
             let data = h.availableData
-            if data.isEmpty { h.readabilityHandler = nil; return }
+            if data.isEmpty {
+                h.readabilityHandler = nil
+                return
+            }
             let text = String(decoding: data, as: UTF8.self)
             DispatchQueue.main.async { MainActor.assumeIsolated { EngineController.shared.noteStderr(text) } }
         }
@@ -358,7 +370,7 @@ final class EngineController {
             lastRunStep = step
             kind = .searching(step: step)
         case .paused, .idle, .failed:
-            kind = .paused(step: lastRunStep) // 채움 높이는 그대로, 아이콘만 흐리게
+            kind = .paused(step: lastRunStep)  // 채움 높이는 그대로, 아이콘만 흐리게
         }
         if kind != menuIcon { menuIcon = kind }
     }
@@ -374,7 +386,7 @@ final class EngineController {
         let resumeAt = max(nextAt ?? Date(), Date().addingTimeInterval(1))
         stopping = true
         process?.terminate()
-        phase = .running        // 기다리는 동안에도 "다음 시도" 카운트다운이 보이게
+        phase = .running  // 기다리는 동안에도 "다음 시도" 카운트다운이 보이게
         nextAt = resumeAt
         waitSeconds = max(1, Int(resumeAt.timeIntervalSinceNow.rounded(.up)))
         pendingRestart?.cancel()
@@ -390,11 +402,11 @@ final class EngineController {
     }
 
     func toggle() {
-        guard toggleWait == nil else { return } // 앞서 누른 게 아직 반영 중
+        guard toggleWait == nil else { return }  // 앞서 누른 게 아직 반영 중
         if isLive {
             beginToggleWait(.pausing)
             pause()
-            settleToggle() // 로컬은 바로 멈춘다
+            settleToggle()  // 로컬은 바로 멈춘다
             return
         }
         beginToggleWait(.resuming)
@@ -483,13 +495,14 @@ final class EngineController {
             let line = lineBuffer[lineBuffer.startIndex..<nl]
             lineBuffer.removeSubrange(lineBuffer.startIndex...nl)
             guard let obj = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
-                  let type = obj["type"] as? String else { continue }
+                let type = obj["type"] as? String
+            else { continue }
             handle(type: type, obj)
         }
     }
 
     private func handle(type: String, _ e: [String: Any]) {
-        defer { refreshIcon() } // 요청 결과(wait 이벤트)가 오면 채움을 0 으로 되돌린다
+        defer { refreshIcon() }  // 요청 결과(wait 이벤트)가 오면 채움을 0 으로 되돌린다
         let ts = (e["ts"] as? Double).map { Date(timeIntervalSince1970: $0) } ?? Date()
         switch type {
         case "config":
@@ -609,8 +622,9 @@ final class EngineController {
 
     func loadPreview(_ kind: String) {
         shutdown()
-        config = EngineConfig(region: "ap-singapore-2", ad: "iZiP:AP-SINGAPORE-2-AD-1", shape: "VM.Standard.A1.Flex",
-                              ocpus: 2, memory: 12, name: "a1-free", interval: 110)
+        config = EngineConfig(
+            region: "ap-singapore-2", ad: "iZiP:AP-SINGAPORE-2-AD-1", shape: "VM.Standard.A1.Flex",
+            ocpus: 2, memory: 12, name: "a1-free", interval: 110)
         let base = Date()
         now = base
         accumulated = TimeInterval(6 * 3600 + 19 * 60 + 42)
@@ -632,9 +646,10 @@ final class EngineController {
         switch kind {
         case "success":
             logs.insert(LogEntry(time: base, code: "200", msg: "인스턴스 생성 중"), at: 0)
-            instance = InstanceInfo(id: "ocid1.instance.preview", name: "a1-free", ip: "158.180.71.24", user: "ubuntu",
-                                    keyPath: NSHomeDirectory() + "/.ssh/oci_ed25519", region: "ap-singapore-2",
-                                    createdAt: base.addingTimeInterval(-60))
+            instance = InstanceInfo(
+                id: "ocid1.instance.preview", name: "a1-free", ip: "158.180.71.24", user: "ubuntu",
+                keyPath: NSHomeDirectory() + "/.ssh/oci_ed25519", region: "ap-singapore-2",
+                createdAt: base.addingTimeInterval(-60))
             successAttempt = 383
             phase = .success
         case "failed":

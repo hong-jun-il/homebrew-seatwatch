@@ -29,6 +29,11 @@ jobs:
             exit 1
           fi
       - run: go vet ./...
+      - name: 린트 (golangci-lint)
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.15.0
+          working-directory: engine
       - run: go test ./...
       - name: 빌드 (맥·리눅스)
         run: |
@@ -36,22 +41,49 @@ jobs:
           GOOS=darwin GOARCH=amd64 go build -o /dev/null .
           GOOS=linux  GOARCH=amd64 go build -o /dev/null .
 
+  budget-alert:
+    name: 예산 알림 함수
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server/budget-alert
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/budget-alert/go.mod
+          cache-dependency-path: server/budget-alert/go.sum
+      - run: go vet ./... && go build ./...
+      - name: 린트 (golangci-lint)
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.15.0
+          working-directory: server/budget-alert
+
   shell:
     name: 셸 스크립트
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - name: 문법 검사
-        run: for f in build.sh release.sh engine/*.sh server/*.sh; do bash -n "$f"; done
+        run: for f in build.sh release.sh check.sh server/*.sh server/budget-alert/*.sh; do bash -n "$f"; done
       - name: shellcheck
-        run: shellcheck -S error build.sh release.sh engine/*.sh server/*.sh
+        run: shellcheck -S error build.sh release.sh check.sh server/*.sh server/budget-alert/*.sh
+      - name: 포맷 검사 (shfmt)
+        run: |
+          sudo apt-get install -y shfmt >/dev/null
+          shfmt -i 2 -ci -d build.sh release.sh check.sh server/*.sh server/budget-alert/*.sh
 
   app:
     name: 맥 앱 빌드
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
+      - name: 포맷·린트 (swift-format)
+        run: swift format lint --strict -r App/Sources App/Tests App/Package.swift
       - run: swift build -c release --package-path App
+      - name: 테스트
+        run: swift test --package-path App
 
   cask:
     name: Cask 문법

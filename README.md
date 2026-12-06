@@ -41,7 +41,7 @@ docs/     요청 한도 측정 기록
 
 ```bash
 ./build.sh                                                     # 앱 + 엔진 빌드 → build/Seatwatch.app
-(cd engine && go test ./...)                                   # 엔진 테스트
+./check.sh                                                     # CI와 같은 검사 (포맷·린트·테스트)
 SEATWATCH_MOCK=1 build/Seatwatch.app/Contents/MacOS/Seatwatch  # 가짜 클라우드로 실행
 SEATWATCH_SNAPSHOT=/tmp/shots App/.build/debug/Seatwatch       # 화면 상태별 PNG 저장
 ./release.sh 0.1.0                                             # 릴리스 zip, Cask 체크섬 준비
