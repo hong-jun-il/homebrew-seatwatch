@@ -56,6 +56,36 @@ enum Snapshot {
         ]
         setup.phase = .finished(ok: false, msg: "이 계정의 홈 리전은 ap-singapore-2 이에요. 무료 서버는 홈 리전에서만 만들 수 있으니 리전을 바꿔서 다시 시도하세요")
         writeHosted(PopoverView(start: .oracleConnect).environment(engine), dark: true, to: "\(dir)/oracle-error-dark.png")
+        // 시안 9a: 네트워크가 설정 파일 저장보다 먼저
+        setup.phase = .running
+        setup.steps = [
+            .login: .init(state: .done, msg: "로그인했어요"), .region: .init(state: .done, msg: "홈 리전 ap-singapore-2"),
+            .user: .init(state: .done, msg: "서버 만들기·조회만 가능"),
+            .key: .init(state: .done, msg: "API 키를 등록했어요 (지문 3f:12:8b:c4…)"),
+            .network: .init(state: .running, msg: "네트워크(VCN)를 만들고 있어요"),
+        ]
+        writeHosted(PopoverView(start: .oracleConnect).environment(engine), dark: false, to: "\(dir)/oracle-order-light.png")
+        // 시안 9b: 중간 실패 · 저장 안 함, 올린 키도 지움
+        setup.steps[.key] = .init(state: .skip, msg: "끝까지 못 가서 올린 키를 지웠어요")
+        setup.steps[.network] = .init(state: .error, msg: "네트워크를 만들지 못했어요 · VCN 한도를 넘었어요")
+        setup.resultSaved = false
+        setup.phase = .finished(ok: false, msg: "네트워크를 만들지 못했어요 · VCN 한도를 넘었어요")
+        writeHosted(PopoverView(start: .oracleConnect).environment(engine), dark: false, to: "\(dir)/oracle-failed-light.png")
+        // 시안 9d: 키가 맞지 않음
+        setup.resultCode = "auth_mismatch"
+        setup.phase = .finished(ok: false, msg: "오라클이 이 키를 받아 주지 않아요. 콘솔에서 키를 지웠다면 다시 만들어야 해요")
+        writeHosted(PopoverView(start: .oracleConnect).environment(engine), dark: false, to: "\(dir)/oracle-auth-light.png")
+        setup.resultCode = ""
+        // 시안 9f: 키 자리가 꽉 참
+        let day = Date(timeIntervalSince1970: 1_796_500_000)
+        setup.phase = .running
+        setup.pendingKeys = [
+            .init(fingerprint: "a1:07:9e:52:11:3c:8d:aa:01:22:33:44:55:66:77:88", created: day.addingTimeInterval(-86400), inUse: false),
+            .init(fingerprint: "5c:e8:31:0d:aa:bb:cc:dd:ee:ff:00:11:22:33:44:55", created: day, inUse: false),
+            .init(fingerprint: "3f:12:8b:c4:de:ad:be:ef:00:11:22:33:44:55:66:77", created: day, inUse: true),
+        ]
+        writeHosted(PopoverView(start: .oracleConnect).environment(engine), dark: false, to: "\(dir)/oracle-keys-light.png")
+        setup.pendingKeys = nil
         setup.phase = .idle
         // 원격 러너 추가: 러너 전용 열쇠를 만드는 중
         let rk = OracleSetup.runnerKey
@@ -76,6 +106,19 @@ enum Snapshot {
         engine.previewTarget(SearchTarget(kind: .micro, name: "amd-micro-1"))
         writeHosted(PopoverView().environment(engine), dark: false, to: "\(dir)/servers-light.png")
         writeHosted(PopoverView().environment(engine), dark: true, to: "\(dir)/servers-dark.png")
+        // 시안 7a·7b: 러너 엔진을 바꾸는 중 / 바꾸지 못함
+        let savedRunners = Runners.list
+        let savedActive = AppSettings.remoteHost
+        let sample = RemoteRunner(name: "GCP 러너", host: "ubuntu@198.51.100.7", key: "~/.ssh/oci_ed25519")
+        Runners.list = [sample]
+        Runners.setActive(sample)
+        RunnerUpdater.shared.preview(.updating)
+        writeHosted(PopoverView().environment(engine), dark: false, to: "\(dir)/runner-updating-light.png")
+        RunnerUpdater.shared.preview(.failed)
+        writeHosted(PopoverView().environment(engine), dark: false, to: "\(dir)/runner-update-failed-light.png")
+        RunnerUpdater.shared.preview(.idle)
+        Runners.list = savedRunners
+        Runners.setActive(savedRunners.first { $0.host == savedActive })
         // 새 버전 알림 (시안 6a) · 지난 업데이트 실패
         let updater = Updater.shared
         updater.preview(latest: "9.9.9")

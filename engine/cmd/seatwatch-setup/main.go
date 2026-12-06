@@ -3,8 +3,10 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -24,7 +26,25 @@ func main() {
 	flag.BoolVar(&o.Runner, "runner", false, "원격 러너 전용 사용자·키 만들기")
 	flag.BoolVar(&o.NoNetwork, "no-network", false, "네트워크 확인·생성 안 함")
 	flag.BoolVar(&o.NoWait, "no-wait", false, "키 적용을 기다리지 않음")
+	flag.BoolVar(&o.Reset, "reset", false, "이 프로필이 이미 있어도 지우고 처음부터 (키가 안 맞을 때)")
 	flag.Parse()
+
+	if *jsonOut {
+		// 키 자리가 찼을 때: 앱이 고른 결과를 표준 입력으로 한 줄 보낸다 {"delete":["지문",…]} (빈 목록이면 취소)
+		in := bufio.NewScanner(os.Stdin)
+		o.Ask = func([]ocisetup.KeyChoice) ([]string, error) {
+			if !in.Scan() {
+				return nil, errors.New("입력이 끊겼어요")
+			}
+			var ans struct {
+				Delete []string `json:"delete"`
+			}
+			if err := json.Unmarshal(in.Bytes(), &ans); err != nil {
+				return nil, err
+			}
+			return ans.Delete, nil
+		}
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

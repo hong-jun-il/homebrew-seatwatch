@@ -55,6 +55,17 @@ enum Runners {
         list = l
     }
 
+    /// 러너 서버의 엔진을 끄고 자동 실행도 꺼 둔다 (재부팅 때 혼자 켜지지 않게). SSH 가 안 되면 false.
+    static func stopEngine(on r: RemoteRunner) async -> Bool {
+        let res = await RunnerInstaller.exec(
+            "/usr/bin/ssh",
+            [
+                "-i", (r.key as NSString).expandingTildeInPath, "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
+                r.host, "sudo systemctl disable --now seatwatch 2>/dev/null; true",
+            ])
+        return res.status == 0
+    }
+
     static func remove(_ r: RemoteRunner) {
         list = list.filter { $0.host != r.host }
     }

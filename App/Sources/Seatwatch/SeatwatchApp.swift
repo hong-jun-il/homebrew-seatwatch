@@ -74,6 +74,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 return
             }
+            // 개발용: SEATWATCH_TEST_UPDATE=user@host 면 그 러너의 엔진·서비스 설정만 확인·업데이트하고 결과를 출력한 뒤 끝낸다
+            if let host = ProcessInfo.processInfo.environment["SEATWATCH_TEST_UPDATE"] {
+                let key = ProcessInfo.processInfo.environment["SEATWATCH_TEST_KEY"] ?? Runners.detectKey()
+                Task { @MainActor in
+                    await RunnerUpdater.shared.updateNow(RemoteRunner(name: "test", host: host, key: key))
+                    print("state: \(RunnerUpdater.shared.state) · \(RunnerUpdater.shared.lastNote)")
+                    exit(0)
+                }
+                return
+            }
             if let dir = ProcessInfo.processInfo.environment["SEATWATCH_RENDER_ICON"] {
                 AppIcon.renderIconset(to: dir)
                 exit(0)

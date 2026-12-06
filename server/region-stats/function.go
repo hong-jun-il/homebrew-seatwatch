@@ -34,6 +34,7 @@ const (
 	activeFor  = 24 * time.Hour     // 이 안에 "찾는 중" 신호를 보낸 설치를 센다
 	cacheFor   = 5 * time.Minute    // /stats 결과를 이만큼 재사용한다 (읽기 비용 절약)
 	perIPHour  = 30                 // 한 IP 에서 시간당 받는 신호 수
+	newIDsDay  = 5                  // 한 IP 에서 하루에 받는 서로 다른 설치 ID 수 (가짜 사용자 대량 생성 방지)
 )
 
 type ping struct {
@@ -72,13 +73,18 @@ func handle(w http.ResponseWriter, r *http.Request) {
 // ---------- 신호 받기 ----------
 
 func handlePing(w http.ResponseWriter, r *http.Request) {
-	if !limiter.allow(clientIP(r), time.Now()) {
+	ip := clientIP(r)
+	if !limiter.allow(ip, time.Now()) {
 		http.Error(w, "too many requests", http.StatusTooManyRequests)
 		return
 	}
 	var p ping
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&p); err != nil || !p.valid() {
 		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if !limiter.allowID(ip, strings.ToLower(p.ID), time.Now()) {
+		http.Error(w, "too many requests", http.StatusTooManyRequests)
 		return
 	}
 	client, err := db(r.Context())
@@ -101,23 +107,30 @@ func handlePing(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// clientIP 는 Cloud Run 앞단이 붙여 주는 X-Forwarded-For 의 첫 주소.
+// clientIP 는 요청한 쪽의 실제 IP. X-Forwarded-For 는 보내는 쪽이 아무 값이나 적어 보낼 수 있고,
+// 구글 앞단은 자기가 본 실제 주소를 맨 뒤에 덧붙인다. 그래서 첫 값이 아니라 마지막 값을 쓴다.
 func clientIP(r *http.Request) string {
 	if f := r.Header.Get("X-Forwarded-For"); f != "" {
-		return strings.TrimSpace(strings.Split(f, ",")[0])
+		parts := strings.Split(f, ",")
+		return strings.TrimSpace(parts[len(parts)-1])
 	}
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
 	return host
 }
 
-// rateLimiter 는 인스턴스 메모리 안의 IP 별 시간당 횟수. 저장하지 않고, 정확하지 않아도 되는 대충의 방어다.
+// rateLimiter 는 인스턴스 메모리 안의 IP 별 제한. 저장하지 않는다.
+// 배포할 때 인스턴스를 1개로 묶어(--max-instances 1) 제한이 서버 전체에 똑같이 걸리게 한다.
+//   - 시간당 신호 수 (perIPHour)
+//   - 하루에 받는 서로 다른 설치 ID 수 (newIDsDay): 스크립트로 가짜 사용자를 잔뜩 만들지 못하게
 type rateLimiter struct {
 	mu   sync.Mutex
 	hour int64
 	n    map[string]int
+	day  int64
+	ids  map[string]map[string]bool
 }
 
-var limiter = &rateLimiter{n: map[string]int{}}
+var limiter = &rateLimiter{n: map[string]int{}, ids: map[string]map[string]bool{}}
 
 func (l *rateLimiter) allow(ip string, now time.Time) bool {
 	l.mu.Lock()
@@ -127,6 +140,28 @@ func (l *rateLimiter) allow(ip string, now time.Time) bool {
 	}
 	l.n[ip]++
 	return l.n[ip] <= perIPHour
+}
+
+// allowID 는 이 IP 에서 오늘 본 설치 ID 가 아니면서 이미 newIDsDay 개를 채웠으면 거른다.
+func (l *rateLimiter) allowID(ip, id string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if d := now.Unix() / 86400; d != l.day {
+		l.day, l.ids = d, map[string]map[string]bool{}
+	}
+	seen := l.ids[ip]
+	if seen == nil {
+		seen = map[string]bool{}
+		l.ids[ip] = seen
+	}
+	if seen[id] {
+		return true
+	}
+	if len(seen) >= newIDsDay {
+		return false
+	}
+	seen[id] = true
+	return true
 }
 
 // ---------- 집계 ----------

@@ -1,7 +1,10 @@
 // Package ocisetup 은 "오라클 계정 연결" 마법사를 oci-cli·jq·openssl 없이 Go 로 한다.
 // 단계마다 한 줄 JSON 진행 상황을 내고, 앱이 그대로 읽는다.
 //
-//	login → region → (러너: user) → key → profile → network → verify
+//	login → region → user → key → network → profile → verify
+//
+// 설정 파일(profile)은 맨 끝에 쓴다: 앞 단계가 하나라도 실패하면 이 맥에는 아무것도 남지 않고,
+// 그 사이 오라클에 올린 키도 지워서 다음에 처음부터 다시 할 수 있다.
 package ocisetup
 
 import (
@@ -40,6 +43,11 @@ type Options struct {
 	Runner    bool
 	NoNetwork bool
 	NoWait    bool
+	// Reset 은 이 프로필이 이미 있어도(키가 오라클에서 지워진 경우 등) 앱이 만든 설정 칸과 키 파일을 지우고 처음부터 한다.
+	Reset bool
+	// Ask 는 오라클 키 자리(사용자당 3개)가 찼을 때 지울 키를 사용자에게 묻는다. 지울 지문 목록을 돌려준다.
+	// 비어 있거나 오류면 취소로 본다. nil 이면 묻지 않고 실패한다.
+	Ask func(keys []KeyChoice) ([]string, error)
 
 	// 테스트용
 	Login       func(ctx context.Context, region string) (*ocilogin.Session, error)
@@ -57,6 +65,20 @@ type Event struct {
 	Home  string `json:"home,omitempty"`
 	// Plan 은 계정 플랜 (FREE_TIER, PAYG …). 제한 사용자 키로는 못 읽어서 로그인 세션으로 한 번 읽어 둔다.
 	Plan string `json:"plan,omitempty"`
+	// Code 는 앱이 화면을 고르는 데 쓰는 실패 종류: auth_mismatch(설정은 있는데 키가 안 맞음)
+	Code string `json:"code,omitempty"`
+	// Saved 는 이 맥의 설정 파일에 프로필을 썼는지 (실패해도 false 면 아무것도 남지 않은 것)
+	Saved bool `json:"saved,omitempty"`
+	// Keys 는 type "keys" 이벤트: 키 자리가 찼을 때 고를 수 있는 키 목록
+	Keys []KeyChoice `json:"keys,omitempty"`
+}
+
+// KeyChoice 는 지울지 고를 수 있는 오라클 API 키 하나.
+type KeyChoice struct {
+	Fingerprint string `json:"fingerprint"`
+	Created     string `json:"created,omitempty"` // RFC3339
+	// InUse 는 이 맥의 설정 파일이 쓰는 키 (고를 수 없게 잠근다)
+	InUse bool `json:"inUse,omitempty"`
 }
 
 type runner struct {
@@ -72,6 +94,10 @@ type runner struct {
 	userID  string
 	keyPath string
 	pubPath string
+
+	code     string // 실패 종류 (Event.Code)
+	uploaded string // 이번에 오라클에 올린 키 지문 (끝까지 못 가면 지운다)
+	saved    bool   // 설정 파일에 프로필을 썼는지
 }
 
 type failure struct{ msg string }
@@ -117,6 +143,9 @@ func Run(ctx context.Context, o Options, emit func(Event)) error {
 	msg, err := r.run(ctx)
 	ok := err == nil
 	if err != nil {
+		if ctx.Err() != nil {
+			err = fail("취소했어요")
+		}
 		var f failure
 		if !errors.As(err, &f) {
 			err = fail("%v", err)
@@ -127,9 +156,28 @@ func Run(ctx context.Context, o Options, emit func(Event)) error {
 			step = "setup"
 		}
 		emit(Event{Type: "step", Step: step, State: "error", Msg: msg})
+		r.undoKey()
 	}
-	emit(Event{Type: "result", OK: &ok, Msg: msg, Home: r.home, Plan: r.plan})
+	emit(Event{Type: "result", OK: &ok, Msg: msg, Home: r.home, Plan: r.plan, Code: r.code, Saved: r.saved})
 	return err
+}
+
+// undoKey 는 끝까지 못 갔을 때(설정 파일을 쓰기 전 실패·취소) 이번에 올린 키를 오라클과 이 맥에서 지운다.
+// 취소로 ctx 가 끝났을 수 있어서 새 ctx 로 한다.
+func (r *runner) undoKey() {
+	if r.uploaded == "" || r.saved {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	_, err := r.id.DeleteApiKey(ctx, identity.DeleteApiKeyRequest{UserId: &r.userID, Fingerprint: &r.uploaded})
+	_ = os.Remove(r.keyPath)
+	_ = os.Remove(r.pubPath)
+	if err != nil {
+		r.step("key", "skip", "올린 키를 지우지 못했어요. 콘솔 > 사용자 > API 키에서 지워 주세요")
+		return
+	}
+	r.step("key", "skip", "끝까지 못 가서 올린 키를 지웠어요")
 }
 
 func (r *runner) step(step, state, msg string) {
@@ -141,15 +189,27 @@ func (r *runner) run(ctx context.Context) (string, error) {
 	o := r.o
 	cfg, _ := readConfig(o.Config)
 
-	// 0. 이미 설정돼 있으면 확인만
-	if p, ok := cfg[o.Profile]; ok {
+	// 0. 이미 설정돼 있으면 확인만. 키가 안 맞으면(콘솔에서 지움 등) 앱이 "처음부터 다시 연결"을 보여 준다.
+	if p, ok := cfg[o.Profile]; ok && !o.Reset {
 		r.step("verify", "running", fmt.Sprintf("[%s] 프로필이 이미 있어요. 인증을 확인하고 있어요", o.Profile))
 		if r.authOK(ctx) {
 			r.home = p["region"]
 			r.step("verify", "done", "이미 연결돼 있어요")
 			return "이미 연결돼 있어요", nil
 		}
-		return "", fail("[%s] 프로필은 있지만 인증이 안 돼요. 키를 방금 등록했다면 몇 분 뒤 다시 확인하세요", o.Profile)
+		r.cur = "verify"
+		r.code = "auth_mismatch"
+		return "", fail("오라클이 이 키를 받아 주지 않아요. 콘솔에서 키를 지웠다면 다시 만들어야 해요")
+	} else if ok {
+		// 처음부터 다시: 앱이 만든 설정 칸과 그 키 파일만 지운다 (다른 프로필은 그대로)
+		if err := removeProfile(o.Config, o.Profile); err != nil {
+			return "", fail("설정 파일을 고치지 못했어요: %v", err)
+		}
+		if p["key_file"] == r.keyPath {
+			_ = os.Remove(r.keyPath)
+			_ = os.Remove(r.pubPath)
+		}
+		cfg, _ = readConfig(o.Config)
 	}
 	region := o.Region
 	if o.Runner && region == "" {
@@ -159,9 +219,19 @@ func (r *runner) run(ctx context.Context) (string, error) {
 		r.cur = "region"
 		return "", fail("홈 리전을 골라 주세요")
 	}
+	// 지난번에 중간에 끝나서(앱 강제 종료 등) 키 파일만 남았으면 지우고 이어서 한다.
+	// 다른 프로필이 쓰는 파일이면 건드리지 않는다.
+	leftover := false
 	if _, err := os.Stat(r.keyPath); err == nil {
-		r.cur = "key"
-		return "", fail("키 파일이 이미 있어요: %s (덮어쓰지 않아요)", r.keyPath)
+		for _, p := range cfg {
+			if p["key_file"] == r.keyPath {
+				r.cur = "key"
+				return "", fail("키 파일을 다른 프로필이 쓰고 있어요: %s (덮어쓰지 않아요)", r.keyPath)
+			}
+		}
+		_ = os.Remove(r.keyPath)
+		_ = os.Remove(r.pubPath)
+		leftover = true
 	}
 
 	// 1. 브라우저 로그인
@@ -219,34 +289,43 @@ func (r *runner) run(ctx context.Context) (string, error) {
 	r.step("user", "done", spec.label+"를 준비했어요 (서버 만들기·조회만 가능, 삭제 불가)")
 
 	// 3. 키
-	r.step("key", "running", "API 키를 만들어 등록하고 있어요")
-	fp, err := r.makeKey(ctx)
+	r.cur = "key"
+	if leftover {
+		r.step("key", "running", "지난번에 남은 키 파일을 지우고 새로 만들고 있어요")
+	} else {
+		r.step("key", "running", "API 키를 만들어 등록하고 있어요")
+	}
+	fp, err := r.makeKey(ctx, cfg)
 	if err != nil {
 		return "", err
 	}
+	r.uploaded = fp
 	r.step("key", "done", fmt.Sprintf("API 키를 등록했어요 (지문 %s…)", fp[:min(11, len(fp))]))
 
-	// 4. 프로필
-	r.cur = "profile"
-	if err := appendProfile(o.Config, o.Profile, map[string]string{
-		"user": r.userID, "fingerprint": fp, "key_file": r.keyPath, "tenancy": s.Tenancy, "region": region,
-	}); err != nil {
-		return "", fail("설정 파일을 쓰지 못했어요: %v", err)
-	}
-	r.step("profile", "done", fmt.Sprintf("%s 에 [%s] 프로필을 만들었어요", o.Config, o.Profile))
-
-	// 5. 네트워크
+	// 4. 네트워크 (설정 파일보다 먼저: 실패하면 아무것도 저장하지 않는다)
+	r.cur = "network"
 	if o.NoNetwork {
 		r.step("network", "skip", "네트워크 확인을 건너뛰었어요")
 	} else if err := r.network(ctx); err != nil {
 		return "", err
 	}
 
+	// 5. 프로필 (맨 마지막에 저장)
+	r.cur = "profile"
+	if err := appendProfile(o.Config, o.Profile, map[string]string{
+		"user": r.userID, "fingerprint": fp, "key_file": r.keyPath, "tenancy": s.Tenancy, "region": region,
+	}); err != nil {
+		return "", fail("설정 파일을 쓰지 못했어요: %v", err)
+	}
+	r.saved = true
+	r.step("profile", "done", fmt.Sprintf("%s 에 [%s] 프로필을 만들었어요", o.Config, o.Profile))
+
 	// 6. 키 적용 대기
 	if o.NoWait {
 		r.step("verify", "skip", "키 적용 확인을 건너뛰었어요")
 		return "설정을 마쳤어요 (키 적용까지 몇 분 걸릴 수 있어요)", nil
 	}
+	r.cur = "verify"
 	r.step("verify", "running", "키가 적용되기를 기다리고 있어요 (보통 1~10분)")
 	for i := 0; i < o.VerifyTries; i++ {
 		if r.authOK(ctx) {
@@ -280,19 +359,21 @@ func (r *runner) authOK(ctx context.Context) bool {
 	return err == nil
 }
 
-func (r *runner) makeKey(ctx context.Context) (string, error) {
+func (r *runner) makeKey(ctx context.Context, cfg map[string]map[string]string) (string, error) {
 	keys, err := r.id.ListApiKeys(ctx, identity.ListApiKeysRequest{UserId: &r.userID})
 	if err != nil {
 		return "", fail("API 키 목록을 읽지 못했어요")
 	}
-	active := 0
+	var active []identity.ApiKey
 	for _, k := range keys.Items {
 		if k.LifecycleState == identity.ApiKeyLifecycleStateActive {
-			active++
+			active = append(active, k)
 		}
 	}
-	if active >= 3 {
-		return "", fail("API 키가 이미 3개라 더 등록할 수 없어요. 콘솔 > 내 프로필 > API 키에서 안 쓰는 키를 지우고 다시 시도하세요")
+	if len(active) >= 3 {
+		if err := r.freeKeySlot(ctx, active, cfg); err != nil {
+			return "", err
+		}
 	}
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -319,6 +400,70 @@ func (r *runner) makeKey(ctx context.Context) (string, error) {
 		return "", fail("공개키를 등록하지 못했어요")
 	}
 	return *res.Fingerprint, nil
+}
+
+// freeKeySlot 은 키 자리(3개)가 찼을 때 지울 키를 사용자에게 묻고 지운다.
+// 이 맥의 설정 파일이 쓰는 키는 고를 수 없다. 다른 맥이 같은 계정을 쓸 수 있어서 알아서 지우지 않는다.
+func (r *runner) freeKeySlot(ctx context.Context, active []identity.ApiKey, cfg map[string]map[string]string) error {
+	full := fail("API 키가 이미 3개라 더 등록할 수 없어요. 콘솔 > 사용자 > API 키에서 안 쓰는 키를 지우고 다시 시도하세요")
+	if r.o.Ask == nil {
+		return full
+	}
+	inUse := map[string]bool{}
+	for _, p := range cfg {
+		if fp := p["fingerprint"]; fp != "" {
+			inUse[fp] = true
+		}
+	}
+	choices := keyChoices(active, inUse)
+	r.emit(Event{Type: "keys", Step: "key", Msg: "키 자리가 꽉 찼어요", Keys: choices})
+	picked, err := r.o.Ask(choices)
+	if err != nil || len(picked) == 0 {
+		return fail("취소했어요")
+	}
+	n := 0
+	for _, fp := range picked {
+		if inUse[fp] || !hasKey(choices, fp) {
+			continue // 이 맥이 쓰는 키·목록에 없는 키는 지우지 않는다
+		}
+		if _, err := r.id.DeleteApiKey(ctx, identity.DeleteApiKeyRequest{UserId: &r.userID, Fingerprint: &fp}); err != nil {
+			return fail("키를 지우지 못했어요: %s", fp)
+		}
+		n++
+	}
+	if n == 0 {
+		return full
+	}
+	r.step("key", "running", fmt.Sprintf("안 쓰는 키 %d개를 지웠어요. 새 키를 만들고 있어요", n))
+	return nil
+}
+
+func keyChoices(active []identity.ApiKey, inUse map[string]bool) []KeyChoice {
+	out := make([]KeyChoice, 0, len(active))
+	for _, k := range active {
+		c := KeyChoice{Fingerprint: deref(k.Fingerprint), InUse: inUse[deref(k.Fingerprint)]}
+		if k.TimeCreated != nil {
+			c.Created = k.TimeCreated.Format(time.RFC3339)
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+func hasKey(cs []KeyChoice, fp string) bool {
+	for _, c := range cs {
+		if c.Fingerprint == fp {
+			return true
+		}
+	}
+	return false
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 // ---------- 전용 제한 사용자 (ID 도메인 SCIM) ----------
@@ -622,6 +767,27 @@ func readConfig(path string) (map[string]map[string]string, error) {
 		}
 	}
 	return out, sc.Err()
+}
+
+// removeProfile 은 설정 파일에서 [profile] 칸만 지운다 (다른 칸과 주석은 그대로).
+func removeProfile(path, profile string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var out []string
+	skip := false
+	for _, line := range strings.Split(string(data), "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "[") && strings.HasSuffix(t, "]") {
+			skip = t == "["+profile+"]"
+		}
+		if !skip {
+			out = append(out, line)
+		}
+	}
+	text := strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n"
+	return os.WriteFile(path, []byte(text), 0o600)
 }
 
 func appendProfile(path, profile string, kv map[string]string) error {
