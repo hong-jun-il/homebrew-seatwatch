@@ -1,12 +1,12 @@
 import Foundation
-import Observation
 
-/// 익명 사용 통계: 리전별로 "지금 몇 명이 찾는 중인지, 이번 주 몇 명이 잡았는지" 모으고 보여 준다.
+/// 익명 사용 통계: 리전별로 "지금 몇 명이 찾는 중인지, 이번 주 몇 명이 확보했는지" 모은다.
+/// 지금은 모으기만 하고 앱에 보여 주지는 않는다 (서버의 GET /stats 는 남겨 둠).
 ///
 /// 보내는 것: 설치마다 무작위로 만든 ID, 오라클 리전, 찾는 종류(arm/micro), 상태(searching/caught/idle), 앱 버전.
 /// 보내지 않는 것: 오라클 계정 정보(테넌시·사용자 ID), 서버 IP, 키.
 /// 받는 쪽: server/region-stats (GCP Cloud Run 함수). 항상 보낸다 (README 에 명시).
-@MainActor @Observable
+@MainActor
 final class StatsReporter {
     static let shared = StatsReporter()
 
@@ -15,15 +15,6 @@ final class StatsReporter {
         AppSettings.defaults.string(forKey: "statsEndpoint")
             ?? "https://us-west1-seatwatch-pyk47o.cloudfunctions.net/seatwatch-region-stats"
     }
-
-    struct RegionCount: Decodable, Equatable {
-        let searching: Int
-        let caught7d: Int
-    }
-
-    /// 리전별 숫자 (GET /stats)
-    private(set) var regions: [String: RegionCount] = [:]
-    private var statsFetchedAt: Date?
 
     private struct Sent: Equatable {
         let region: String
@@ -72,32 +63,6 @@ final class StatsReporter {
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         // 실패해도 다음 상태 변화나 6시간 뒤에 다시 보낸다. 찾기에는 영향이 없다.
         URLSession.shared.dataTask(with: req).resume()
-    }
-
-    /// 팝오버를 열 때 부른다. 10분 안에 읽었으면 건너뛴다.
-    func refreshIfStale() {
-        if let at = statsFetchedAt, Date().timeIntervalSince(at) < 600 { return }
-        statsFetchedAt = Date()
-        guard let url = URL(string: Self.endpoint + "/stats") else { return }
-        Task {
-            struct Out: Decodable { let regions: [String: RegionCount] }
-            guard let (data, _) = try? await URLSession.shared.data(from: url),
-                let out = try? JSONDecoder().decode(Out.self, from: data)
-            else { return }
-            regions = out.regions
-        }
-    }
-
-    /// 헤더에 붙일 짧은 문구: "12명 찾는 중"
-    func label(for region: String) -> String? {
-        guard let c = regions[region], c.searching > 0 else { return nil }
-        return "\(c.searching)명 찾는 중"
-    }
-
-    /// 마우스를 올리면 보이는 설명
-    func detail(for region: String) -> String? {
-        guard let c = regions[region] else { return nil }
-        return "Seatwatch 사용자 기준 · 지난 24시간 찾는 중 \(c.searching)명 · 이번 주 확보 \(c.caught7d)명"
     }
 }
 

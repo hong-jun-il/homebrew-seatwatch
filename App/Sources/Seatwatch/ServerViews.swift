@@ -72,10 +72,7 @@ struct ServerListSection: View {
         }
         .padding(.horizontal, 12).padding(.top, 16)
         .animation(.easeInOut(duration: 0.15), value: expanded)
-        .onAppear {
-            fleet.refreshIfStale()
-            StatsReporter.shared.refreshIfStale()  // 헤더의 "N명 찾는 중"
-        }
+        .onAppear { fleet.refreshIfStale() }
     }
 
     /// 엔진이 지금 찾고 있는 대상 (찾는 중·일시정지일 때 그 칸을 "찾는 중"으로)
