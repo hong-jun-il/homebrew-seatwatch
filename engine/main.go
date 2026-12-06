@@ -227,6 +227,7 @@ type Engine struct {
 	cfg     Config
 	logf    *rotFile // 사람용 로그 (10MB 넘으면 .1 로 돌려씀)
 	rec     *rotFile // 수치 기록 attempts.jsonl (--stats 가 읽음)
+	pacing  string   // 기록을 껐을 때 마지막 시도 한 줄만 남기는 파일 (pacingPath)
 	jobs    []*Job
 	pacer   *Pacer
 	tenancy string
@@ -459,9 +460,14 @@ func (e *Engine) ensureSSHKey(create bool) {
 // ---------- 성공 처리 ----------
 
 // 인스턴스가 RUNNING 이 될 때까지 기다린 뒤 공인 IP 를 알려준다.
-func (e *Engine) reportInstance(ctx context.Context, j *Job, id string) (ip, user string) {
+// waitRunning 이 false 면(시작할 때 이미 있던 서버) 켜질 때까지 기다리지 않고 지금 상태로 바로 알린다.
+// 콘솔에서 꺼 둔 서버를 15분 동안 기다리며 앱을 "찾는 중"에 묶어 두지 않으려고.
+func (e *Engine) reportInstance(ctx context.Context, j *Job, id string, waitRunning bool) (ip, user string) {
 	var created string
-	deadline := time.Now().Add(15 * time.Minute)
+	deadline := time.Now()
+	if waitRunning {
+		deadline = deadline.Add(15 * time.Minute)
+	}
 	for {
 		var running bool
 		created, running, ip = e.cloud.Describe(ctx, e, id)
@@ -492,7 +498,7 @@ func (e *Engine) onSuccess(ctx context.Context, j *Job, id string) {
 	e.log("🎉 [%s] 인스턴스 생성 성공: %s", j.ID, id)
 	e.emit("launched", j, map[string]any{"id": id})
 	e.notify(fmt.Sprintf("🎉 %s 서버를 확보했어요! (%s, %d번째 시도) 부팅 중…", j.DisplayName, j.Shape, e.attempt))
-	ip, user := e.reportInstance(ctx, j, id)
+	ip, user := e.reportInstance(ctx, j, id, true)
 	if ip != "" {
 		e.notify(fmt.Sprintf("✅ %s 켜졌어요 · %s\n접속: ssh -i %s %s@%s", j.DisplayName, ip, e.keyHint(), user, ip))
 	} else {
@@ -713,6 +719,8 @@ func main() {
 		logf: openRotFile(cfg.LogFile, recordMaxBytes)}
 	if !check && cfg.Record { // --check 는 아무것도 기록하지 않고, 설정에서 끄면(SEATWATCH_RECORD=0) 남기지 않는다
 		e.rec = openRotFile(cfg.StatsFile, recordMaxBytes)
+	} else if !check {
+		e.pacing = pacingPath(cfg.StatsFile) // 기록을 꺼도 간격 조절용 마지막 시도 시각은 남긴다
 	}
 
 	jobs, err := loadJobs(cfg)
@@ -747,6 +755,8 @@ func main() {
 			"region": e.region, "ad": e.ads[0], "shape": first.Shape,
 			"ocpus": first.OCPUs, "memory": first.MemoryGB, "os": first.OSName + " " + first.OSVersion,
 			"name": first.DisplayName, "interval": cfg.Interval, "profile": cfg.Profile, "jobs": ids,
+			// 앱은 표식이 바뀐 config 를 새 찾기의 시작으로 보고 수치를 새로 센다 (원격 기록을 다시 읽을 때 앞 찾기와 섞이지 않게)
+			"token": first.Token,
 		})
 	} else {
 		authLabel := "API 키 인증"
@@ -774,7 +784,7 @@ func main() {
 			if check {
 				j.done = true
 			} else {
-				e.reportInstance(ctx, j, existing)
+				e.reportInstance(ctx, j, existing, false)
 			}
 		}
 	}

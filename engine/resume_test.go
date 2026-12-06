@@ -46,3 +46,23 @@ func TestLastTry(t *testing.T) {
 		t.Fatal("파일이 없으면 false")
 	}
 }
+
+// 기록을 꺼도(rec == nil) 마지막 시도 한 줄은 간격 파일에 남고, lastTry 가 가장 최근 것을 고른다
+func TestPacingFileWhenRecordingOff(t *testing.T) {
+	dir := t.TempDir()
+	stats := filepath.Join(dir, "attempts.jsonl")
+	e := &Engine{pacing: pacingPath(stats)}
+	e.record(map[string]any{"type": "attempt", "ts": int64(100), "result": "capacity", "interval": 110})
+	e.record(map[string]any{"type": "wait", "ts": int64(150)}) // 대기는 남기지 않는다
+	e.record(map[string]any{"type": "attempt", "ts": int64(200), "result": "capacity", "interval": 220})
+	r, ok := lastTry(stats)
+	if !ok || r.TS != 200 || r.Interval != 220 {
+		t.Fatalf("간격 파일의 마지막 시도를 읽어야 함: %+v %v", r, ok)
+	}
+	// 예전 기록 파일이 더 오래됐으면 간격 파일 쪽이 이긴다
+	old := &Engine{rec: openRotFile(stats, recordMaxBytes)}
+	old.record(map[string]any{"type": "attempt", "ts": int64(50), "result": "capacity", "interval": 110})
+	if r, _ := lastTry(stats); r.TS != 200 {
+		t.Fatalf("가장 최근 시도를 골라야 함: %d", r.TS)
+	}
+}

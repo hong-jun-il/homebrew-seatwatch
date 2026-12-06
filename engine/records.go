@@ -50,11 +50,20 @@ var recordTypes = map[string]bool{
 }
 
 func (e *Engine) record(m map[string]any) {
-	if e.rec == nil || !recordTypes[m["type"].(string)] {
+	t, _ := m["type"].(string)
+	if !recordTypes[t] {
 		return
 	}
 	b, err := json.Marshal(m)
-	if err == nil {
+	if err != nil {
+		return
+	}
+	if e.rec != nil {
 		e.rec.WriteLine(string(b))
+		return
+	}
+	// 기록을 껐어도 다음 시작 때 간격을 이어받도록 마지막 생성 요청 한 줄만 덮어써 둔다 (pacingPath)
+	if e.pacing != "" && (t == "attempt" || t == "launched") {
+		_ = os.WriteFile(e.pacing, append(b, '\n'), 0o644)
 	}
 }

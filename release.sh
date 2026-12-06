@@ -26,7 +26,7 @@ fi
   echo "엔진 테스트가 실패했습니다"
   exit 1
 }
-VERSION="$V" ./build.sh
+VERSION="$V" BUNDLE_ID=seatwatch ./build.sh
 
 ZIP="build/Seatwatch-$V.zip"
 rm -f "$ZIP"

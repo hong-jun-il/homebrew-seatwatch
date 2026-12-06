@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -15,14 +16,22 @@ import (
 // 이보다 오래된 마지막 시도는 무시한다 (그 사이 한도는 이미 회복됐다).
 const resumeWindow = 15 * time.Minute
 
-// lastTry 는 기록 파일 끝부분에서 마지막 생성 요청(attempt·launched)을 찾는다. 없으면 .1 을 본다.
+// lastTry 는 기록 파일(과 .1)·간격 파일 끝부분에서 가장 최근 생성 요청(attempt·launched)을 찾는다.
 func lastTry(path string) (record, bool) {
-	for _, p := range []string{path, path + ".1"} {
-		if r, ok := lastTryIn(p); ok {
-			return r, true
+	var best record
+	found := false
+	for _, p := range []string{path, path + ".1", pacingPath(path)} {
+		if r, ok := lastTryIn(p); ok && (!found || r.TS > best.TS) {
+			best, found = r, true
 		}
 	}
-	return record{}, false
+	return best, found
+}
+
+// pacingPath 는 시도 기록을 꺼도(SEATWATCH_RECORD=0) 마지막 시도 한 줄만 남겨 두는 파일.
+// 이게 없으면 기록을 끈 채로 다시 켤 때마다 첫 요청이 간격을 무시하고 바로 나가 429 가 난다.
+func pacingPath(statsFile string) string {
+	return filepath.Join(filepath.Dir(statsFile), "last-try.jsonl")
 }
 
 func lastTryIn(path string) (record, bool) {

@@ -285,7 +285,7 @@ private struct RunningBody: View {
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(FillButtonStyle(bg: p.toggleBG, fg: p.text, hover: p.toggleBG.opacity(1.7)))
-                    .disabled(engine.toggleWait != nil)
+                    .disabled(engine.toggleWait != nil || !engine.canResume)
                     GhostButton(p: p, title: "설정", action: onSettings)
                     GhostButton(p: p, title: "종료") { quitApp() }
                 }
